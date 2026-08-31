@@ -1,0 +1,21 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Retrieval corpus / indexes / metadata (not redistributable — provide separately)
+*.faiss
+*.jsonl
+
+# Databases and logs
+*.db
+*.log
+
+# OS / editor cruft
+.DS_Store
+*:Zone.Identifier

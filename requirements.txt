@@ -1,0 +1,17 @@
+# Biofloc GPT — runtime dependencies
+# Web server
+fastapi
+uvicorn[standard]
+pydantic
+python-dotenv
+
+# Retrieval + reranking
+faiss-cpu
+numpy
+torch
+transformers
+ollama
+
+# LLM backends
+openai
+anthropic

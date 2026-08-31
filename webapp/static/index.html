@@ -1,0 +1,3620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Biofloc GPT — Research Prototype</title>
+  <style>
+    :root {
+      /* Surfaces */
+      --bg-page:        #FFFFFF;
+      --bg-sidebar:     #D8E9E7;
+      --bg-sidebar-2:   #C9E0DE;
+      --bg-msg-user:    #EFF6FF;
+      --bg-msg-asst:    #FFFFFF;
+      --bg-msg-source:  #F8FAFC;
+
+      /* Accent */
+      --accent:         #0EA5E9;
+      --accent-hover:   #0284C7;
+      --accent-soft:    #E0F2FE;
+      --accent-dark:    #0369A1;
+
+      /* Tiers */
+      --tier-strong:    #16A34A;
+      --tier-moderate:  #F59E0B;
+      --tier-weak:      #948A54;
+      --tier-none:      #A6A6A6;
+      --tier-refuse:    #DC2626;
+
+      /* Text */
+      --fg:             #1F2937;
+      --fg-muted:       #6B7280;
+      --fg-subtle:      #9CA3AF;
+
+      /* Lines */
+      --border:         #E5E7EB;
+      --border-soft:    #F3F4F6;
+
+      /* Shape */
+      --radius:         10px;
+      --radius-sm:      6px;
+
+      /* Elevation */
+      --shadow-card:    0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 4px rgba(15, 23, 42, 0.04);
+      --shadow-elev:    0 4px 12px rgba(15, 23, 42, 0.06);
+
+      /* Fonts */
+      --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    /* HTML [hidden] is implicit `display: none` on the universal selector
+       and loses against any class-level `display: flex`/`grid` rule. Add
+       a high-specificity override so `.hidden` works reliably on every
+       element regardless of its layout rules. */
+    [hidden] { display: none !important; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font: 14.5px/1.55 var(--font-body);
+      color: var(--fg);
+      background: var(--bg-page);
+    }
+    body {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      min-height: 100vh;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Sidebar
+       ────────────────────────────────────────────────────────────── */
+    #sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 22px 16px 18px;
+      gap: 18px;
+      /* The sidebar itself doesn't scroll — the history list inside
+         it does. This way the disclaimer stays pinned to the bottom
+         regardless of how many history rows the user has. */
+      overflow: hidden;
+      min-height: 0;
+    }
+    #history-section {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 2px 2px 12px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .brand-mark {
+      font-size: 22px;
+      line-height: 1;
+      flex: 0 0 auto;
+      /* Slight desaturation so the emoji reads as a quiet logo,
+         not a hot accent. */
+      filter: saturate(0.92);
+    }
+    .brand-text {
+      flex: 1;
+      min-width: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--fg);
+      line-height: 1.15;
+    }
+    .brand-accent {
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .brand .tagline {
+      margin: 3px 0 0;
+      font-size: 11px;
+      color: var(--fg-muted);
+      line-height: 1.4;
+      letter-spacing: 0.005em;
+    }
+
+    .sidebar-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--fg-muted);
+      margin: 4px 2px;
+    }
+
+    /* "+ New chat" — primary sidebar CTA. */
+    .new-chat-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 9px 12px;
+      background: #fff;
+      color: var(--accent-dark);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .new-chat-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .new-chat-plus {
+      flex: 0 0 auto;
+      font-size: 18px;
+      line-height: 1;
+      font-weight: 500;
+      width: 14px;
+      text-align: center;
+    }
+
+    /* Mode picker — single chip on the LEFT of the input wrap that
+       shows the current mode and opens a dropup menu with the three
+       options. Replaces the old above-input chip row. */
+    .mode-picker {
+      position: relative;
+      flex: 0 0 auto;
+    }
+    .mode-picker-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 10px;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+      cursor: pointer;
+      max-width: 160px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .mode-picker-btn:hover { background: #BAE6FD; }
+    .mode-picker-btn.unset {
+      background: #fff;
+      color: var(--fg-muted);
+      border-color: var(--border);
+      font-weight: 400;
+    }
+    .mode-picker-btn.unset:hover {
+      background: #F1F5F4;
+      color: var(--fg);
+      border-color: #CBD5E1;
+    }
+    .mode-picker-caret { font-size: 10px; }
+    .mode-picker-menu {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 0;
+      min-width: 260px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-elev);
+      padding: 4px;
+      z-index: 20;
+    }
+    .mode-picker-item {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      padding: 8px 10px;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      border-radius: 4px;
+      color: var(--fg);
+    }
+    .mode-picker-item:hover { background: #F1F5F4; }
+    .mode-picker-item.active {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+    }
+    .mode-picker-item .mpi-title { font-size: 13px; font-weight: 600; }
+    .mode-picker-item .mpi-sub { font-size: 11.5px; color: var(--fg-muted); }
+    .mode-picker-item.active .mpi-sub { color: var(--accent-dark); }
+
+    /* Model picker chip inside the input wrap. Mirrors the hidden
+       <select id="model"> for state; the visible button + dropdown is
+       a custom widget so we can fit it into the input bar layout. */
+    .model-picker {
+      position: relative;
+      flex: 0 0 auto;
+    }
+    .model-picker-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font: inherit;
+      font-size: 12px;
+      padding: 6px 8px;
+      background: transparent;
+      color: var(--fg-muted);
+      border: 0;
+      border-radius: 6px;
+      cursor: pointer;
+      max-width: 160px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .model-picker-btn:hover { background: #F1F5F4; color: var(--fg); }
+    .model-picker-caret { font-size: 10px; }
+    .model-picker-menu {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      right: 0;
+      min-width: 240px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-elev);
+      padding: 4px;
+      z-index: 20;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    .model-picker-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      font-size: 13px;
+      padding: 6px 10px;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      border-radius: 4px;
+      color: var(--fg);
+    }
+    .model-picker-item:hover { background: #F1F5F4; }
+    .model-picker-item.active {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      font-weight: 600;
+    }
+
+    .sidebar-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .field-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--fg-muted);
+    }
+    .field select {
+      font: inherit;
+      font-size: 13px;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #fff;
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .field select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+    .ghost-btn {
+      font: inherit;
+      font-size: 12.5px;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #fff;
+      color: var(--fg);
+      cursor: pointer;
+      text-align: left;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .ghost-btn:hover { background: #F1F5F4; border-color: #B5D6D2; }
+
+    .urgent-toggle { font-size: 12px; color: var(--fg); }
+    .urgent-toggle label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .urgent-toggle.on { color: var(--tier-refuse); font-weight: 600; }
+    .urgent-toggle input[type="checkbox"] { accent-color: var(--tier-refuse); }
+
+    .disclaimer {
+      background: #FFFBEB;
+      border: 1px solid #FCD34D;
+      padding: 10px 12px;
+      border-radius: var(--radius);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #78350F;
+      margin-top: auto;       /* pin to bottom regardless of history length */
+      flex: 0 0 auto;
+    }
+    .disclaimer strong { display: block; margin-bottom: 4px; color: #92400E; }
+
+
+    /* ──────────────────────────────────────────────────────────────
+       Main pane
+       ────────────────────────────────────────────────────────────── */
+    #main-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      background: var(--bg-page);
+    }
+    .main-header {
+      padding: 10px 24px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(6px);
+      min-height: 48px;
+    }
+    #sidebar-toggle {
+      display: none;
+      width: 32px; height: 32px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #fff;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      align-items: center;
+      justify-content: center;
+    }
+    #sidebar-toggle:hover { background: #F1F5F4; }
+    .mode-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+    }
+
+    #conversation {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 24px 32px 16px;
+      scroll-behavior: smooth;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Account avatar + popover (top-right of main header)
+       ────────────────────────────────────────────────────────────── */
+    .header-spacer { flex: 1; }
+    .account-corner { position: relative; }
+    .account-avatar {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--fg-muted);
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-transform: uppercase;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .account-avatar:hover { background: #F1F5F4; color: var(--fg); }
+    .account-avatar.signed-in {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      border-color: var(--accent);
+    }
+    .account-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 200px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-elev);
+      padding: 4px;
+      z-index: 20;
+    }
+    .account-menu-email {
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--fg-muted);
+      border-bottom: 1px solid var(--border-soft);
+      margin-bottom: 4px;
+      word-break: break-all;
+    }
+    .account-menu-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      font-size: 13px;
+      padding: 8px 10px;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      border-radius: 4px;
+      color: var(--fg);
+    }
+    .account-menu-item:hover { background: #F1F5F4; }
+    .account-menu-signout { color: var(--tier-refuse); }
+
+    /* ──────────────────────────────────────────────────────────────
+       History list (sidebar)
+       ────────────────────────────────────────────────────────────── */
+    .history-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .link-btn {
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      color: var(--fg-muted);
+      padding: 0 4px;
+      font-size: 13px;
+      border-radius: 4px;
+    }
+    .link-btn:hover { color: var(--accent-dark); }
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1 1 auto;
+      overflow-y: auto;
+      margin-top: 4px;
+      min-height: 0;
+      /* Auto-hide scrollbar: the track stays the same width at all
+         times (so titles don't reflow when the bar appears/disappears),
+         but the THUMB is transparent until the user hovers the list. */
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+      transition: scrollbar-color 150ms ease;
+    }
+    .history-list:hover {
+      scrollbar-color: var(--border) transparent;
+    }
+    .history-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .history-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .history-list::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: 3px;
+      transition: background 150ms ease;
+    }
+    .history-list:hover::-webkit-scrollbar-thumb {
+      background: var(--border);
+    }
+    .history-list:hover::-webkit-scrollbar-thumb:hover {
+      background: var(--fg-muted);
+    }
+    .history-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      /* Locked min-height keeps the row dimensions stable when the
+         action buttons toggle in/out on hover — no vertical shake
+         as the cursor sweeps the list. */
+      min-height: 30px;
+      box-sizing: border-box;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      color: var(--fg);
+      font-size: 12.5px;
+      line-height: 1.35;
+      background: transparent;
+      border: 1px solid transparent;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .history-row:hover { background: #fff; border-color: var(--border); }
+    .history-row.active { background: var(--accent-soft); border-color: var(--accent); }
+    .history-row.pending-new-chat {
+      cursor: default;
+      font-style: italic;
+      opacity: 0.72;
+    }
+    .history-row.pending-new-chat .h-title,
+    .history-row.pending-new-chat .h-meta {
+      color: var(--fg-muted);
+    }
+    .history-row.pending-new-chat:hover { background: transparent; }
+    /* Quiet placeholder shown inside an assistant bubble while a regen
+       or edit-retry is in flight. Replaces the previous answer's body
+       so the user doesn't see stale content during the wait. */
+    .regen-pending {
+      font-style: italic;
+      color: var(--fg-muted);
+      padding: 6px 0;
+    }
+    .history-row .h-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .history-row .h-meta {
+      flex: 0 0 auto;
+      font-size: 10.5px;
+      color: var(--fg-subtle);
+    }
+    .history-row .h-actions {
+      flex: 0 0 auto;
+      display: none;
+      gap: 2px;
+    }
+    .history-row:hover .h-actions,
+    .history-row.editing .h-actions { display: inline-flex; }
+    .history-row.editing { background: #fff; border-color: var(--accent); }
+    .history-row .h-action {
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      color: var(--fg-muted);
+      font-size: 12px;
+      padding: 2px 4px;
+      border-radius: 3px;
+      line-height: 1;
+    }
+    .history-row .h-action:hover { color: var(--fg); background: #F1F5F4; }
+    .history-row .h-edit-input {
+      flex: 1;
+      font: inherit;
+      font-size: 12.5px;
+      padding: 2px 6px;
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      outline: 2px solid var(--accent-soft);
+      background: #fff;
+    }
+    .history-empty {
+      padding: 12px 8px;
+      font-size: 11.5px;
+      color: var(--fg-subtle);
+      font-style: italic;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Auth modal
+       ────────────────────────────────────────────────────────────── */
+    .auth-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.40);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .auth-modal-card {
+      position: relative;
+      background: #fff;
+      width: 100%;
+      max-width: 380px;
+      padding: 28px 24px 20px;
+      border-radius: var(--radius);
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+    }
+    .auth-close {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      font-size: 22px;
+      line-height: 1;
+      color: var(--fg-muted);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+    .auth-close:hover { background: #F1F5F4; color: var(--fg); }
+    .auth-tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .auth-tab {
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      padding: 8px 12px;
+      cursor: pointer;
+      font: inherit;
+      font-size: 14px;
+      color: var(--fg-muted);
+      font-weight: 500;
+    }
+    .auth-tab.active {
+      color: var(--accent-dark);
+      border-bottom-color: var(--accent);
+    }
+    .auth-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      margin-bottom: 12px;
+    }
+    .auth-field span {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--fg-muted);
+    }
+    .auth-field input {
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #fff;
+      color: var(--fg);
+    }
+    .auth-field input:focus {
+      outline: 2px solid var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .auth-error {
+      font-size: 12px;
+      color: var(--tier-refuse);
+      background: #FEF2F2;
+      border: 1px solid #FECACA;
+      padding: 6px 10px;
+      border-radius: 4px;
+      margin-bottom: 12px;
+    }
+    .auth-error.success {
+      color: var(--tier-strong);
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+    }
+    .auth-submit {
+      width: 100%;
+      padding: 9px;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .auth-submit:hover { background: var(--accent-hover); }
+    .auth-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+    .auth-disclaimer {
+      margin: 14px 0 0;
+      font-size: 11px;
+      color: var(--fg-subtle);
+      font-style: italic;
+      line-height: 1.4;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Mode-switch suggestion (OUT_OF_SCOPE reply)
+       ────────────────────────────────────────────────────────────── */
+    .mode-switch-prompt {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+    }
+    .mode-switch-btn {
+      font: inherit;
+      font-size: 13px;
+      padding: 8px 14px;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .mode-switch-btn:hover { background: var(--accent); color: #fff; }
+    /* Secondary "Continue in <current mode>" button on OUT_OF_SCOPE
+       replies. Rendered next to the primary Switch button so the user
+       always has an escape hatch when the scope classifier guesses
+       wrong. */
+    .mode-continue-btn {
+      font: inherit;
+      font-size: 13px;
+      padding: 8px 14px;
+      margin-left: 8px;
+      background: transparent;
+      color: var(--fg-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .mode-continue-btn:hover {
+      background: var(--bg-soft, #F1F5F4);
+      color: var(--fg);
+      border-color: var(--fg-muted);
+    }
+
+    /* Continuation banner shown above the first message of a new-mode
+       chat that was opened via Switch. Surfaces the carried summary. */
+    .context-note {
+      max-width: 880px;
+      margin: 8px auto 0;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Welcome card (shown before any mode is selected)
+       ────────────────────────────────────────────────────────────── */
+    .welcome-card {
+      max-width: 520px;
+      margin: 80px auto 0;
+      padding: 32px 32px;
+      text-align: left;
+      background: #fff;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-card);
+    }
+    .welcome-emoji {
+      display: inline-block;
+      margin-left: 6px;
+      font-size: 1em;
+      vertical-align: baseline;
+    }
+    .welcome-card h2 {
+      font-size: 18px;
+      font-weight: 500;
+      margin: 0 0 12px;
+      color: var(--fg);
+    }
+    .welcome-card h2 strong {
+      color: var(--accent-dark);
+      font-weight: 700;
+    }
+    .welcome-lead {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--fg-muted);
+      margin: 0 0 12px;
+    }
+    .welcome-modes {
+      margin: 4px 0 16px;
+      padding-left: 22px;
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--fg);
+    }
+    .welcome-modes li { margin: 2px 0; }
+    .welcome-note {
+      font-size: 12px;
+      color: var(--fg-subtle);
+      font-style: italic;
+      margin: 0;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border-soft);
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Messages
+       ────────────────────────────────────────────────────────────── */
+    .msg {
+      margin: 12px auto;
+      max-width: 880px;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+    /* User message: flex row spanning the SAME 880-col as assistant.
+       The actual gray bubble is the inner .msg-body — keeping
+       .msg-user as just a row makes the bubble's right edge align
+       exactly with the assistant column / input wrap right edge.
+       Edit-button row floats to the left of the bubble via order:-1. */
+    .msg-user {
+      max-width: 880px;
+      margin: 12px auto;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      position: relative;
+    }
+    .msg-user .msg-body {
+      background: #F3F4F6;
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      max-width: 75%;          /* of the 880 row = 660 px max */
+      word-wrap: break-word;
+    }
+    .msg-user .msg-actions {
+      order: -1;                /* render BEFORE bubble (i.e., to its left) */
+      margin: 0;
+      opacity: 0;
+      transition: opacity 120ms ease;
+      pointer-events: none;
+    }
+    .msg-user:hover .msg-actions,
+    .msg-user:focus-within .msg-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .msg-user:has(.edit-area) .msg-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    /* While editing, the textarea takes the bubble slot; let it
+       expand to a comparable width to a typed bubble. */
+    .msg-user .edit-area {
+      flex: 1;
+      max-width: 75%;
+    }
+    .msg-assistant {
+      background: transparent;   /* flat — text flows on the page */
+      border: 0;
+      box-shadow: none;
+      padding: 4px 0;
+      margin: 16px auto;
+    }
+    .msg-body {
+      word-wrap: break-word;
+      font-family: inherit;
+    }
+    .msg-user .msg-body { white-space: pre-wrap; }
+    .msg-body p { margin: 0 0 8px 0; }
+    .msg-body p:last-child { margin-bottom: 0; }
+    .msg-body ul, .msg-body ol { margin: 4px 0; padding-left: 22px; }
+    .msg-body li { margin: 2px 0; }
+    .msg-body code {
+      background: #F1F5F9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+    }
+    .msg-body pre {
+      background: #F1F5F9;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      overflow-x: auto;
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+    }
+    .msg-body strong { font-weight: 600; }
+    .msg-body em { font-style: italic; }
+    /* Never render strikethrough (model sometimes emits ~~/<del>). */
+    .msg-body del, .msg-body s, .msg-body strike { text-decoration: none; }
+    .msg-body h1, .msg-body h2, .msg-body h3 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 12px 0 6px 0;
+    }
+    .msg-body blockquote {
+      border-left: 3px solid var(--border);
+      margin: 6px 0;
+      padding: 0 0 0 10px;
+      color: var(--fg-muted);
+    }
+    /* Markdown tables. Browser defaults center <th> and left-align <td>,
+       which looks inconsistent. Force BOTH header and body cells to the
+       same left alignment so columns read cleanly. */
+    .msg-body table {
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-size: 13px;
+      width: auto;
+    }
+    .msg-body th,
+    .msg-body td {
+      text-align: left;
+      vertical-align: top;
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+    }
+    .msg-body th {
+      font-weight: 600;
+      background: var(--accent-soft, #f1f5f4);
+    }
+
+    /* Tier pill at the top of an assistant message */
+    .tier-banner {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+      color: #fff;
+      letter-spacing: 0.02em;
+    }
+    .tier-STRONG { background: var(--tier-strong); }
+    .tier-MODERATE { background: var(--tier-moderate); }
+    .tier-WEAK { background: var(--tier-weak); }
+    .tier-NONE { background: var(--tier-none); }
+    .tier-REFUSE { background: var(--tier-refuse); }
+    .tier-EMERGENCY { background: var(--tier-refuse); }
+    .tier-DIAGNOSIS { background: var(--tier-moderate); }
+    .tier-ERROR { background: var(--tier-none); }
+
+    /* Inline evidence-tier pill used inside the answer body
+       (per-hypothesis "Evidence: STRONG/MODERATE/WEAK"). Reuses the
+       .tier-STRONG/.tier-MODERATE/.tier-WEAK/.tier-NONE backgrounds. */
+    .tier-chip {
+      display: inline-block;
+      padding: 0 8px;
+      border-radius: 999px;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.85em;
+      line-height: 1.5;
+      letter-spacing: 0.02em;
+    }
+
+    /* Citation superscripts */
+    .cite-verified {
+      color: var(--tier-strong);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .cite-unverified {
+      color: var(--tier-refuse);
+      font-weight: 600;
+      cursor: help;
+    }
+
+    /* Version switcher inside a user-message bubble. Shown when an
+       edit or retry has produced 2+ versions of the same turn. */
+    .turn-versions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: 4px;
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+    .turn-nav {
+      background: transparent;
+      border: 0;
+      padding: 2px 6px;
+      cursor: pointer;
+      color: var(--fg-muted);
+      border-radius: 3px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .turn-nav:hover:not(:disabled) { background: #F1F5F4; color: var(--fg); }
+    .turn-nav:disabled { opacity: 0.35; cursor: not-allowed; }
+    .turn-count { padding: 0 4px; font-variant-numeric: tabular-nums; }
+
+    /* Edit / retry / copy buttons */
+    .msg-actions {
+      margin-top: 8px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .icon-btn {
+      font: inherit;
+      font-size: 12px;
+      padding: 4px 8px;
+      color: var(--fg-muted);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .icon-btn svg { display: block; }
+    .icon-btn:hover:not(:disabled) {
+      background: #F9FAFB;
+      color: var(--fg);
+      border-color: #CBD5E1;
+    }
+    .icon-btn:disabled { opacity: 0.5; cursor: progress; }
+    .icon-btn.copied {
+      color: var(--tier-strong);
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+    }
+
+    .edit-area {
+      width: 100%;
+      min-height: 80px;
+      padding: 10px 12px;
+      font: inherit;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      box-sizing: border-box;
+      resize: vertical;
+      background: #fff;
+    }
+    .edit-area:focus { outline: 2px solid var(--accent-soft); }
+
+    /* Sources panel inside an assistant message */
+    .sources {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-size: 12px;
+    }
+    .sources-header {
+      color: var(--fg-muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .retrieval-summary {
+      font-size: 11px;
+      color: var(--fg-subtle);
+      margin-top: 8px;
+      font-style: italic;
+    }
+    .source-item {
+      margin: 6px 0;
+      padding: 8px 12px;
+      background: var(--bg-msg-source);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .source-item > summary {
+      cursor: pointer;
+      list-style: revert;
+    }
+    .source-item[open] > summary {
+      border-bottom: 1px dashed var(--border);
+      padding-bottom: 6px;
+      margin-bottom: 6px;
+    }
+    .source-item .doi {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      text-decoration: none;
+      word-break: break-all;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .source-item .doi:hover {
+      background: var(--accent);
+      color: #fff;
+    }
+    .source-item .expert-label {
+      display: inline-block;
+      color: var(--accent-dark);
+      background: var(--accent-soft);
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+    .source-full {
+      white-space: pre-wrap;
+      margin-top: 6px;
+      padding: 8px 10px;
+      background: #fff;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      line-height: 1.55;
+      font-family: var(--font-body);
+      color: var(--fg);
+    }
+
+    /* Status / spinner */
+    .status {
+      color: var(--fg-muted);
+      font-size: 12.5px;
+      padding: 6px 0;
+      max-width: 880px;
+      margin: 0 auto;
+      text-align: center;
+    }
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ──────────────────────────────────────────────────────────────
+       Anonymous-user hint (only visible when not signed in)
+       ────────────────────────────────────────────────────────────── */
+    .anon-hint {
+      max-width: 880px;
+      margin: 0 auto 6px;
+      padding: 0 32px;
+      font-size: 11.5px;
+      color: var(--fg-muted);
+      text-align: center;
+      font-style: italic;
+    }
+    .anon-hint-link {
+      font: inherit;
+      font-size: 11.5px;
+      font-style: italic;
+      background: transparent;
+      border: 0;
+      color: var(--accent-dark);
+      cursor: pointer;
+      padding: 0;
+      text-decoration: underline;
+    }
+    .anon-hint-link:hover { color: var(--accent); }
+
+    /* ──────────────────────────────────────────────────────────────
+       Input row (pinned bottom of main pane)
+       ────────────────────────────────────────────────────────────── */
+    #input-row {
+      padding: 14px 32px 22px;
+      border-top: 1px solid var(--border-soft);
+      background: #fff;
+      flex: 0 0 auto;
+    }
+    .input-wrap {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 8px 8px 8px 14px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-elev);
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .input-wrap:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    #input {
+      flex: 1;
+      padding: 6px 4px;
+      font: inherit;
+      font-size: 14.5px;
+      line-height: 1.5;
+      border: 0;
+      background: transparent;
+      color: var(--fg);
+      resize: none;
+      overflow-y: hidden;
+      max-height: 200px;
+      min-height: 28px;
+      outline: none;
+    }
+    #input.at-max { overflow-y: auto; }
+    #input::placeholder { color: var(--fg-subtle); }
+    #input:disabled { cursor: not-allowed; }
+
+    #send-btn {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      transition: background 120ms ease, transform 80ms ease;
+    }
+    #send-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    #send-btn:active:not(:disabled) { transform: scale(0.96); }
+    #send-btn:disabled {
+      background: var(--border);
+      color: var(--fg-muted);
+      cursor: not-allowed;
+    }
+    #send-btn.busy {
+      background: #0F766E;          /* deep teal — bridges sidebar + accent */
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
+    }
+    #send-btn.busy:hover { background: #115E59; }
+    #send-btn.busy:active { transform: scale(0.96); }
+    #send-btn svg { display: block; }
+
+    /* ──────────────────────────────────────────────────────────────
+       Sidebar scrim (mobile)
+       ────────────────────────────────────────────────────────────── */
+    #sidebar-scrim {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.32);
+      z-index: 25;
+    }
+
+    /* ──────────────────────────────────────────────────────────────
+       Responsive (≤720 px)
+       ────────────────────────────────────────────────────────────── */
+    @media (max-width: 720px) {
+      body { grid-template-columns: 1fr; }
+      #sidebar {
+        position: fixed;
+        top: 0; bottom: 0; left: 0;
+        width: 280px;
+        z-index: 30;
+        transform: translateX(-100%);
+        transition: transform 200ms ease;
+      }
+      #sidebar[data-open="true"] { transform: translateX(0); }
+      #sidebar-scrim[data-show="true"] { display: block; }
+      #sidebar-toggle { display: inline-flex; }
+      #conversation { padding: 16px; }
+      #input-row { padding: 12px 16px 18px; }
+      .msg { max-width: 100%; margin: 10px 0; }
+      .msg-user { max-width: 100%; }
+      .msg-user .msg-body { max-width: 90%; }
+      .mode-picker-btn { max-width: 120px; }
+      .welcome-card { margin-top: 32px; padding: 24px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar" data-open="true">
+    <div class="brand">
+      <div class="brand-text">
+        <h1><span class="brand-accent">Biofloc</span> GPT</h1>
+      </div>
+    </div>
+
+    <!-- Primary call-to-action: start a fresh conversation in the
+         currently-selected mode. Drops the in-memory session, clears
+         the conversation pane, and re-loads the greeting. -->
+    <button id="new-chat-btn" type="button" class="new-chat-btn">
+      <span class="new-chat-plus" aria-hidden="true">+</span>
+      <span>New chat</span>
+    </button>
+
+    <!-- History list — only visible when signed in. Populated from
+         /conversations on login. Rows are clickable; hover reveals
+         rename / delete icon buttons. -->
+    <div id="history-section" hidden>
+      <div class="sidebar-label history-label">
+        <span>History</span>
+        <button id="history-refresh" type="button" class="link-btn" title="Refresh">⟳</button>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </div>
+
+    <!-- Hidden state mirrors. The mode chip-row (above the input bar)
+         and the model picker (inside the input wrap) update these
+         selects + dispatch 'change' events so the existing
+         modeSelect / modelSelect listeners continue to work unchanged. -->
+    <select id="mode" hidden>
+      <option value="" disabled selected></option>
+      <option value="startup">Startup</option>
+      <option value="maintenance">Day-to-day maintenance</option>
+      <option value="troubleshoot">Troubleshooting</option>
+    </select>
+    <select id="model" hidden><option value="">(loading…)</option></select>
+
+    <span id="urgent-toggle" class="urgent-toggle" hidden>
+      <label>
+        <input type="checkbox" id="urgent-cb">
+        <span>Treat next message as urgent</span>
+      </label>
+    </span>
+
+    <div class="disclaimer">
+      <strong>⚠ Research prototype</strong>
+      Output is grounded in peer-reviewed BFT literature but is not
+      professional advice. For operational decisions affecting live
+      animals or production systems, consult a qualified aquaculture
+      extension officer.
+    </div>
+  </aside>
+
+  <main id="main-pane">
+    <header class="main-header">
+      <button id="sidebar-toggle" type="button" aria-label="Toggle sidebar">☰</button>
+      <div class="header-spacer"></div>
+      <!-- Account avatar + popover. Anonymous: opens with Sign in / Sign up.
+           Signed in: shows the email's initial in sky-blue; popover offers Sign out. -->
+      <div class="account-corner" id="account-corner">
+        <button id="account-avatar" type="button" class="account-avatar"
+                aria-haspopup="true" aria-expanded="false" title="Account">
+          <span id="account-avatar-glyph">?</span>
+        </button>
+        <div id="account-menu" class="account-menu" hidden>
+          <div class="account-menu-email" id="account-menu-email" hidden></div>
+          <button class="account-menu-item" id="account-menu-signin">Sign in</button>
+          <button class="account-menu-item" id="account-menu-signup">Sign up</button>
+          <button class="account-menu-item account-menu-signout" id="account-menu-signout" hidden>Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="conversation" role="log" aria-live="polite"></div>
+
+    <div id="anon-hint" class="anon-hint" hidden>
+      <button type="button" class="anon-hint-link" id="anon-hint-link">Sign in</button>
+      to keep chat history across sessions.
+    </div>
+
+    <form id="input-row" autocomplete="off" onsubmit="return false;">
+      <div class="input-wrap">
+        <!-- Mode picker (left): single chip showing the active mode +
+             dropdown menu listing all three modes with a brief
+             subtitle each. Replaces the heavier 3-pill chip row that
+             used to live above the input. -->
+        <div class="mode-picker" id="mode-picker">
+          <button type="button" class="mode-picker-btn unset" id="mode-picker-btn"
+                  aria-haspopup="true" aria-expanded="false">
+            <span id="mode-picker-label">Select mode</span>
+            <span class="mode-picker-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="mode-picker-menu" class="mode-picker-menu" hidden>
+            <button type="button" class="mode-picker-item" data-mode="startup">
+              <span class="mpi-title">Startup</span>
+              <span class="mpi-sub">New-tank protocol</span>
+            </button>
+            <button type="button" class="mode-picker-item" data-mode="maintenance">
+              <span class="mpi-title">Maintenance</span>
+              <span class="mpi-sub">Day-to-day Q&amp;A</span>
+            </button>
+            <button type="button" class="mode-picker-item" data-mode="troubleshoot">
+              <span class="mpi-title">Troubleshooting</span>
+              <span class="mpi-sub">Diagnose &amp; fix</span>
+            </button>
+          </div>
+        </div>
+        <textarea id="input" rows="1" placeholder="Select a mode to begin…"></textarea>
+        <!-- Model picker (right): shows the current LLM as a clickable
+             chip with a small ▾ caret. Dropdown is populated from
+             /models. -->
+        <div class="model-picker" id="model-picker">
+          <button type="button" class="model-picker-btn" id="model-picker-btn" aria-haspopup="true" aria-expanded="false">
+            <span id="model-picker-label">(loading…)</span>
+            <span class="model-picker-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="model-picker-menu" class="model-picker-menu" hidden></div>
+        </div>
+        <button id="send-btn" type="button" aria-label="Send" title="Send (Enter)"></button>
+      </div>
+    </form>
+  </main>
+
+  <div id="sidebar-scrim" hidden></div>
+
+  <!-- Sign-in / sign-up modal. Hidden until user clicks "Sign in".
+       Two tabs share the same form; the active tab decides which
+       endpoint we POST to. -->
+  <div id="auth-modal" class="auth-modal" hidden>
+    <div class="auth-modal-card">
+      <button id="auth-close" type="button" class="auth-close" aria-label="Close">×</button>
+      <div class="auth-tabs">
+        <button id="auth-tab-signin" type="button" class="auth-tab active">Sign in</button>
+        <button id="auth-tab-signup" type="button" class="auth-tab">Sign up</button>
+      </div>
+      <form id="auth-form" autocomplete="on" onsubmit="return false;">
+        <label class="auth-field">
+          <span>Email</span>
+          <input id="auth-email" type="email" autocomplete="email" required>
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <input id="auth-password" type="password" autocomplete="current-password" required minlength="8">
+        </label>
+        <div id="auth-error" class="auth-error" hidden></div>
+        <button id="auth-submit" type="submit" class="auth-submit">Continue</button>
+      </form>
+      <p class="auth-disclaimer">
+        Anonymous chat works without an account — sign in only if you want
+        your conversations saved across visits.
+      </p>
+    </div>
+  </div>
+
+  <!-- Markdown rendering for assistant messages: marked parses, DOMPurify
+       sanitizes (defense against any HTML the LLM might emit inline). -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@13.0.0/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.5/dist/purify.min.js"></script>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const convo = $("conversation");
+    const input = $("input");
+    const modeSelect = $("mode");
+    const modelSelect = $("model");
+    const sendBtn = $("send-btn");
+    const urgentWrap = $("urgent-toggle");
+    const urgentCb = $("urgent-cb");
+    const sidebar = $("sidebar");
+    const sidebarToggle = $("sidebar-toggle");
+    const sidebarScrim = $("sidebar-scrim");
+    const newChatBtn = $("new-chat-btn");
+    const modePicker = $("mode-picker");
+    const modePickerBtn = $("mode-picker-btn");
+    const modePickerLabel = $("mode-picker-label");
+    const modePickerMenu = $("mode-picker-menu");
+    const modePickerItems = document.querySelectorAll(".mode-picker-item");
+    const modelPicker = $("model-picker");
+    const modelPickerBtn = $("model-picker-btn");
+    const modelPickerLabel = $("model-picker-label");
+    const modelPickerMenu = $("model-picker-menu");
+    const accountCorner = $("account-corner");
+    const accountAvatar = $("account-avatar");
+    const accountAvatarGlyph = $("account-avatar-glyph");
+    const accountMenu = $("account-menu");
+    const accountMenuEmail = $("account-menu-email");
+    const accountMenuSignin = $("account-menu-signin");
+    const accountMenuSignup = $("account-menu-signup");
+    const accountMenuSignout = $("account-menu-signout");
+    const historySection = $("history-section");
+    const historyList = $("history-list");
+    const historyRefresh = $("history-refresh");
+    const anonHint = $("anon-hint");
+    const anonHintLink = $("anon-hint-link");
+    const authModal = $("auth-modal");
+    const authClose = $("auth-close");
+    const authTabSignin = $("auth-tab-signin");
+    const authTabSignup = $("auth-tab-signup");
+    const authForm = $("auth-form");
+    const authEmail = $("auth-email");
+    const authPassword = $("auth-password");
+    const authError = $("auth-error");
+    const authSubmit = $("auth-submit");
+
+    const MODEL_STORAGE_KEY = "bft_selected_model";
+    const NARROW_MQ = window.matchMedia("(max-width: 720px)");
+
+    const MODE_LABEL = {
+      startup: "Startup",
+      maintenance: "Maintenance",
+      troubleshoot: "Troubleshooting",
+    };
+
+    let sessionId = null;
+    let currentMode = modeSelect.value;
+    // Authenticated user object {id, email} or null when anonymous.
+    let currentUser = null;
+    // Conversation id of the active persisted chat (null for anonymous
+    // or for a brand-new conversation before its first turn).
+    let currentConversationId = null;
+    // When true, the History sidebar shows a synthetic italic "new chat"
+    // placeholder row at the top. Set by + New chat; cleared when the
+    // first turn is persisted (or when the user navigates to an
+    // existing conversation / signs out).
+    let pendingNewChat = false;
+    // Tracks the in-flight /chat fetch so the pause button can cancel it.
+    // When non-null, send button is in "busy" mode (square pause icon).
+    let activeAbortController = null;
+    // When the user clicks "Switch to <mode>" on an OUT_OF_SCOPE reply,
+    // we stash the original message + carried summary here and pick them
+    // up after pickMode() finishes its async reset + greeting load.
+    let pendingSwitch = null;   // {targetMode, message, priorContext}
+
+    // ─── Send button states ───────────────────────────────────────
+    function setSendButtonState(state) {
+      if (state === "busy") {
+        sendBtn.classList.add("busy");
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = PAUSE_SVG_LG;
+        sendBtn.setAttribute("aria-label", "Stop generating");
+        sendBtn.title = "Stop generating";
+      } else if (state === "locked") {
+        sendBtn.classList.remove("busy");
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = SEND_SVG_LG;
+        sendBtn.setAttribute("aria-label", "Send");
+        sendBtn.title = "Select a mode first";
+      } else {
+        sendBtn.classList.remove("busy");
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = SEND_SVG_LG;
+        sendBtn.setAttribute("aria-label", "Send");
+        sendBtn.title = "Send (Enter)";
+      }
+    }
+
+    // ─── Auto-grow textarea ───────────────────────────────────────
+    function autosizeInput() {
+      input.style.height = "auto";
+      const maxPx = parseInt(getComputedStyle(input).maxHeight, 10) || 200;
+      const next = Math.min(input.scrollHeight, maxPx);
+      input.style.height = next + "px";
+      input.classList.toggle("at-max", input.scrollHeight > maxPx);
+    }
+
+    // ─── Icons ───────────────────────────────────────────────────
+    const EDIT_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+    const RETRY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+    const SEND_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
+    const SEND_SVG_LG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
+    // Larger stop glyph (16x16 with a 14x14 rounded square in the 24-viewBox)
+    // so the proportions read as a confident "stop" rather than a tiny dot
+    // inside the 36px send button.
+    const PAUSE_SVG_LG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+    const CANCEL_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+    const COPY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
+    const CHECK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+    // Material Design "delete" trash-can icon — used on history rows.
+    const TRASH_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    // Replace literal "[[SWITCH:<mode>]]" markers (emitted by the
+    // backend's out_of_scope_reply) with a clickable Switch button.
+    // This runs AFTER markdown rendering + DOMPurify, so the marker
+    // survives those passes as plain text and we inject the final
+    // HTML here. The button's click is captured by a delegated handler
+    // on the conversation container — see convo.addEventListener
+    // below — so the cache-resistant inline path doesn't need any
+    // per-element wiring.
+    const _SWITCH_MARKER_RE = /\[\[SWITCH:(startup|maintenance|troubleshoot)\]\]/g;
+    // The companion "[[CONTINUE:<mode>]]" marker renders the secondary
+    // "Continue in <current mode>" button right next to the Switch
+    // button. Persists through markdown + DOMPurify the same way.
+    const _CONTINUE_MARKER_RE = /\[\[CONTINUE:(startup|maintenance|troubleshoot)\]\]/g;
+    function decorateSwitchMarkers(html) {
+      html = html.replace(_SWITCH_MARKER_RE, (_, mode) => {
+        const label = MODE_LABEL[mode] || mode;
+        return (
+          `<button type="button" class="mode-switch-btn" data-switch-mode="${mode}">` +
+          `Switch to <strong>${escapeHtml(label)}</strong> →</button>`
+        );
+      });
+      html = html.replace(_CONTINUE_MARKER_RE, (_, mode) => {
+        const label = MODE_LABEL[mode] || mode;
+        return (
+          `<button type="button" class="mode-continue-btn" data-continue-mode="${mode}">` +
+          `Continue in <strong>${escapeHtml(label)}</strong></button>`
+        );
+      });
+      return html;
+    }
+
+    // Defensive frontend strip — mirrors backend strip_sources_block.
+    // Catches inline "SOURCES" blocks left over from messages persisted
+    // before the backend strip was in place, plus any edge-case variant
+    // the backend regex doesn't cover. Anchored on whole-line heading so
+    // it can't fire on inline citation prose. Runs first thing inside
+    // renderMarkdown so both the marked.js path and the no-library
+    // fallback path see cleaned text.
+    const _SOURCES_BLOCK_RE = new RegExp(
+      "^[\\s*_#>\\-]*" +
+      "(?:SOURCES?|REFERENCES?|CITATIONS?|" +
+      "CITED\\s+SOURCES?|" +
+      "REPORTED[\\s\\-]+IN(?:\\s+CITATIONS?)?|" +
+      "BIBLIOGRAPHY)" +
+      "\\b[^\\n]{0,80}\\n" +
+      "(?:\\s*\\n)*" +
+      "(?:^[\\s*_>\\-]*\\[\\d+\\][^\\n]*\\n" +
+      "(?:^[ \\t][^\\n]*\\n)*)+",
+      "gim"
+    );
+
+    function stripSourcesBlock(text) {
+      if (!text) return text;
+      return text.replace(_SOURCES_BLOCK_RE, "");
+    }
+
+    // The LLM (esp. DeepSeek V4-flash) sometimes (a) emits tabular data
+    // as tab-separated lines instead of pipe-delimited GFM tables, and
+    // (b) uses ~~strikethrough~~ to "cross out and correct" values.
+    // Both render badly. Normalize the raw text before marked sees it.
+    // Done in the frontend (single chokepoint) so it also fixes
+    // historical messages reloaded from the DB, and is non-destructive
+    // to what's stored.
+    // A column delimiter = one-or-more tabs, OR two-or-more spaces.
+    // Single spaces inside a cell value are preserved.
+    const _COL_DELIM = /\t+| {2,}/;
+
+    function _isTableRow(line) {
+      const t = line.trim();
+      if (t === "") return false;
+      if (t.includes("|")) return false;                 // already pipe-delimited → leave to marked
+      if (/^([-*+>#]|\d+[.)])\s/.test(t)) return false;  // list / heading / blockquote
+      return _COL_DELIM.test(line);                      // has a real column delimiter
+    }
+
+    function _cells(line) {
+      return line.trim().split(_COL_DELIM).map((c) => c.trim());
+    }
+
+    // Convert tab- OR space-aligned table blocks into pipe-delimited GFM
+    // tables. Tolerates variable padding (only the cell COUNT must match
+    // across rows), skips fenced code, lists, headings, and lines that
+    // already contain pipes. Robust to how DeepSeek V4-flash aligns
+    // columns, which it does inconsistently.
+    function autoTablesToPipe(text) {
+      const lines = text.split("\n");
+      const out = [];
+      let i = 0;
+      let inFence = false;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (/^\s*```/.test(line)) { inFence = !inFence; out.push(line); i++; continue; }
+        if (!inFence && _isTableRow(line)) {
+          const ncol = _cells(line).length;
+          if (ncol >= 2) {
+            const rows = [];
+            let j = i;
+            while (
+              j < lines.length &&
+              !/^\s*```/.test(lines[j]) &&
+              _isTableRow(lines[j])
+            ) {
+              const c = _cells(lines[j]);
+              if (c.length !== ncol) break;   // tolerate padding, require same cell COUNT
+              rows.push(c);
+              j++;
+            }
+            if (rows.length >= 2) {
+              if (out.length && out[out.length - 1].trim() !== "") out.push(""); // blank line before
+              out.push("| " + rows[0].join(" | ") + " |");
+              out.push("|" + Array(ncol).fill("---").join("|") + "|");
+              for (let k = 1; k < rows.length; k++) {
+                out.push("| " + rows[k].join(" | ") + " |");
+              }
+              out.push("");                   // blank line after
+              i = j;
+              continue;
+            }
+          }
+        }
+        out.push(line);
+        i++;
+      }
+      return out.join("\n");
+    }
+
+    // marked pairs ** (strong) delimiters across a whole paragraph, so a
+    // single stray/odd ** (common in LLM output) desyncs the pairing and
+    // leaves some **labels** rendered literally while most render fine.
+    // Convert balanced **bold** PER LINE here, before marked, so each line
+    // is self-contained and immune to cross-line desync. Skips fenced
+    // code; single "*" (italic) is untouched.
+    function normalizeBold(text) {
+      let inFence = false;
+      return text.split("\n").map((line) => {
+        if (/^\s*```/.test(line)) { inFence = !inFence; return line; }
+        if (inFence) return line;
+        // Open ** not followed by space; minimal content ending in a
+        // non-space; close **. Pairs left-to-right within the line.
+        return line.replace(/\*\*(?!\s)([^\n]*?\S)\*\*/g, "<strong>$1</strong>");
+      }).join("\n");
+    }
+
+    function normalizeMarkdown(text) {
+      if (!text) return text;
+      // 1. Remove every GFM strikethrough marker outright — we never want
+      // strikethrough. Dropping the markers (rather than matching pairs)
+      // is immune to unpaired markers and spans that cross newlines, both
+      // of which defeated the old /~~(.+?)~~/ regex. Double-tilde only;
+      // a single "~" (e.g. "~12" for approximate) is preserved.
+      text = text.replace(/~~/g, "");
+      // 2. Convert tab/space-aligned table blocks to pipe tables.
+      text = autoTablesToPipe(text);
+      // 3. Deterministic per-line **bold** (immune to cross-line desync).
+      text = normalizeBold(text);
+      return text;
+    }
+
+    function renderMarkdown(text) {
+      if (!text) return "";
+      text = stripSourcesBlock(text);
+      text = normalizeMarkdown(text);
+      if (typeof marked === "undefined" || typeof DOMPurify === "undefined") {
+        return decorateSwitchMarkers(boldUppercase(decorateCitations(escapeHtml(text))));
+      }
+      const rawHtml = marked.parse(text, { breaks: true, gfm: true });
+      const sanitized = DOMPurify.sanitize(rawHtml, {
+        ADD_TAGS: ["sup", "button"],
+        ADD_ATTR: ["class", "title", "type", "data-switch-mode", "data-continue-mode"],
+        // Defense in depth: drop any literal HTML strikethrough the model
+        // emits (DOMPurify keeps the inner text). We never want strikethrough.
+        FORBID_TAGS: ["del", "s", "strike"],
+      });
+      return decorateSwitchMarkers(boldUppercase(decorateCitations(sanitized)));
+    }
+
+    // [n?] before [n] so the latter doesn't gobble the question mark.
+    function decorateCitations(html) {
+      html = html.replace(/\[(\d+(?:\s*,\s*\d+)*)\?\]/g, function(_, nums) {
+        return `<sup class="cite-unverified" title="Unverified — the LLM&#39;s claimed quote was not found verbatim in the chunk text">[${nums}?]</sup>`;
+      });
+      html = html.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, function(_, nums) {
+        return `<sup class="cite-verified">[${nums}]</sup>`;
+      });
+      return html;
+    }
+
+    // Bold ALL-CAPS tier / confidence tokens and multi-word ALL-CAPS
+    // phrases so they read as section labels rather than flat prose.
+    // Single short acronyms (BFT, DOI, TAN, NO2, MBBR, etc.) stay
+    // unbolded — they're isolated single words below the phrase
+    // threshold and not in the explicit token list.
+    const TIER_TOKENS = /\b(STRONG|MODERATE|WEAK|NONE|HIGH|MEDIUM|LOW|EVIDENCE|EMERGENCY|DIAGNOSIS|REFUSED)\b/g;
+    // Matches a per-hypothesis "Evidence: TIER" label (with or without
+    // markdown-bold wrapping / colon placement) so the whole thing can
+    // become ONE colored pill reading "Evidence: Strong".
+    const EVIDENCE_LABEL = /(?:<strong>)?\s*(?:Evidence|EVIDENCE)\s*:?\s*(?:<\/strong>)?\s*:?\s*(STRONG|MODERATE|WEAK|NONE)\b/g;
+    const ALLCAPS_PHRASE = /\b([A-Z]{3,}(?:\s+[A-Z]{3,})+)\b/g;
+    function boldUppercase(html) {
+      // 1. "Evidence: STRONG/MODERATE/WEAK/NONE" → ONE colored pill with
+      //    the label inside (matches the top-banner "Evidence: Strong"
+      //    style). Reuses .tier-STRONG/.tier-MODERATE/.tier-WEAK/.tier-NONE
+      //    backgrounds via the .tier-chip pill.
+      html = html.replace(EVIDENCE_LABEL, (m, tier) => {
+        const label = TIER_LABEL[tier] || ("Evidence: " + tier);
+        return `<span class="tier-chip tier-${tier}">${label}</span>`;
+      });
+      // 2. Multi-word ALL-CAPS phrases → bold (do before single tokens so
+      //    a phrase isn't mangled by per-token re-wrapping).
+      html = html.replace(ALLCAPS_PHRASE, '<strong>$1</strong>');
+      // 3. Remaining single tier/confidence tokens → bold. Skip a token
+      //    that is (a) already inside a <strong>, or (b) part of a
+      //    `tier-XXX` class attribute injected in pass 1 (the class text
+      //    contains the bare word, e.g. tier-STRONG — must not be wrapped).
+      html = html.replace(TIER_TOKENS, (m, tok, offset, full) => {
+        if (full.slice(Math.max(0, offset - 5), offset) === "tier-") return tok;
+        const tail = full.slice(Math.max(0, offset - 80), offset);
+        const lastOpen = tail.lastIndexOf("<strong>");
+        const lastClose = tail.lastIndexOf("</strong>");
+        if (lastOpen > lastClose) return tok;
+        return `<strong>${tok}</strong>`;
+      });
+      return html;
+    }
+
+    // Human-friendly labels for the colored pill at the top of an
+    // assistant card. Every RAG-backed turn now emits an evidence tier
+    // (STRONG/MODERATE/WEAK/NONE), so the banner reads uniformly as
+    // "Evidence: X" across all modes. EMERGENCY and DIAGNOSIS are kept
+    // as legacy aliases so already-persisted historic conversations
+    // still render in the unified format. REFUSE/ERROR are operational
+    // states unrelated to RAG and keep their single-word labels.
+    const TIER_LABEL = {
+      STRONG:    "Evidence: Strong",
+      MODERATE:  "Evidence: Moderate",
+      WEAK:      "Evidence: Weak",
+      NONE:      "Evidence: None",
+      REFUSE:    "Refused",
+      EMERGENCY: "Evidence: Strong",     // legacy alias
+      DIAGNOSIS: "Evidence: Moderate",   // legacy alias
+      ERROR:     "Error",
+    };
+
+    function tierBanner(tier) {
+      if (!tier) return "";
+      // OUT_OF_SCOPE is a control state, not an evidence judgment —
+      // the friendly switch prose IS the message. Suppress the pill
+      // to avoid the invisible-white-text artifact.
+      if (tier === "OUT_OF_SCOPE") return "";
+      // Troubleshoot answers carry per-hypothesis "Evidence: …" lines in
+      // the body, so a single top-level banner is redundant/misleading.
+      if (currentMode === "troubleshoot") return "";
+      const label = TIER_LABEL[tier] || tier;
+      return `<span class="tier-banner tier-${tier}">${label}</span>`;
+    }
+
+    function renderSourceItem(s) {
+      const isExpert = s.source_type === "expert_guide";
+      let sourceLabel;
+      if (isExpert) {
+        sourceLabel = `<span class="expert-label">Avnimelech (2015): Biofloc Technology — A Practical Guide Book, 3rd ed.</span>`;
+      } else if (s.doi && s.doi !== "unknown" && s.doi !== "") {
+        const escDoi = escapeHtml(s.doi);
+        sourceLabel = `<a class="doi" href="https://doi.org/${escDoi}" target="_blank" rel="noopener">${escDoi}</a>`;
+      } else {
+        sourceLabel = `<span class="doi">(no DOI available)</span>`;
+      }
+      const fullText = escapeHtml(s.text || s.preview || "");
+      return `
+        <details class="source-item">
+          <summary>
+            <strong>[${s.index}]</strong> ${sourceLabel}
+          </summary>
+          <div class="source-full">${fullText}</div>
+        </details>
+      `;
+    }
+
+    function sourcesBlock(sources, notCited) {
+      sources = sources || [];
+      notCited = notCited || [];
+      const cited = sources.length;
+      const retrieved = cited + notCited.length;
+      if (retrieved === 0) return "";
+
+      let html = "";
+      if (cited > 0) {
+        const items = sources.map(renderSourceItem).join("");
+        html += `
+          <div class="sources">
+            <div class="sources-header">${cited} cited source${cited > 1 ? "s" : ""}</div>
+            ${items}
+          </div>
+        `;
+      }
+      html += `
+        <div class="retrieval-summary">
+          ${retrieved} resources retrieved · ${cited} cited
+        </div>
+      `;
+      return html;
+    }
+
+    function append(role, text, tier, sources, retrievedNotCited, suggestedMode) {
+      const div = document.createElement("div");
+      div.className = "msg " + (role === "user" ? "msg-user" : "msg-assistant");
+      div.dataset.role = role;
+      div.dataset.rawText = text || "";
+      // Stash assistant metadata so we can lazy-init a version snapshot
+      // when the user later clicks Retry or Edit. Versions live only in
+      // the browser session; SQLite still mirrors only the latest.
+      if (role === "assistant") {
+        div.dataset.tier = tier || "";
+        div.dataset.sources = JSON.stringify(sources || []);
+        div.dataset.retrievedNotCited = JSON.stringify(retrievedNotCited || []);
+        div.dataset.suggestedMode = suggestedMode || "";
+      }
+      const bodyHtml = role === "assistant"
+        ? renderMarkdown(text)
+        : escapeHtml(text);
+      div.innerHTML =
+        tierBanner(tier) +
+        `<div class="msg-body">${bodyHtml}</div>` +
+        sourcesBlock(sources, retrievedNotCited);
+      convo.appendChild(div);
+
+      if (role === "user") {
+        attachActionsToUserMessage(div);
+        // A new user message just became the latest — older user
+        // bubbles should lose their pencil-edit button.
+        _refreshEditButtonVisibility();
+      } else if (role === "assistant") {
+        // OUT_OF_SCOPE replies contain the inline [[SWITCH:<mode>]] +
+        // [[CONTINUE:<mode>]] markers which decorateSwitchMarkers
+        // already rendered as buttons inside the message body. Skip
+        // the retry/copy actions in that case so the user's choice
+        // stays on the Switch / Continue pair.
+        if (suggestedMode && MODE_LABEL[suggestedMode] && suggestedMode !== currentMode) {
+          // Inline buttons already rendered by renderMarkdown.
+        } else {
+          attachActionsToAssistantMessage(div, true);
+        }
+      }
+      convo.scrollTop = convo.scrollHeight;
+    }
+
+    function attachActionsToUserMessage(target) {
+      if (!target || target.querySelector(".msg-actions")) return;
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "icon-btn edit-btn";
+      editBtn.innerHTML = EDIT_SVG;
+      editBtn.title = "Edit this message — opens an editor with a Send button";
+      editBtn.setAttribute("aria-label", "Edit");
+      editBtn.addEventListener("click", () => beginEdit(target));
+
+      actions.appendChild(editBtn);
+      target.appendChild(actions);
+    }
+
+    function attachActionsToAssistantMessage(target, _isLatestIgnored) {
+      if (!target || target.querySelector(".msg-actions")) return;
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+
+      // Retry is now allowed on every assistant message. The
+      // `retryAssistant` handler routes older positions through
+      // /edit_retry's multi-turn rewind path, while the latest
+      // position keeps using /retry — see retryAssistant() below.
+      // The isLatest arg is kept for back-compat with existing
+      // call sites; it's no longer consulted.
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "icon-btn retry-btn";
+      retryBtn.innerHTML = RETRY_SVG;
+      retryBtn.title = "Regenerate this response (optionally switch model first)";
+      retryBtn.setAttribute("aria-label", "Retry");
+      retryBtn.addEventListener("click", () => retryAssistant(target, retryBtn));
+      actions.appendChild(retryBtn);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "icon-btn copy-btn";
+      copyBtn.innerHTML = COPY_SVG;
+      copyBtn.title = "Copy this message to clipboard";
+      copyBtn.setAttribute("aria-label", "Copy");
+      copyBtn.addEventListener("click", () => copyAssistantMessage(target, copyBtn));
+      actions.appendChild(copyBtn);
+
+      target.appendChild(actions);
+    }
+
+    function beginEdit(userMsgDiv) {
+      const body = userMsgDiv.querySelector(".msg-body");
+      const actions = userMsgDiv.querySelector(".msg-actions");
+      if (!body || !actions) return;
+      const original = userMsgDiv.dataset.rawText || body.textContent;
+
+      const ta = document.createElement("textarea");
+      ta.className = "edit-area";
+      ta.value = original;
+      body.replaceWith(ta);
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+
+      actions.innerHTML = "";
+      const sendBtnInline = document.createElement("button");
+      sendBtnInline.type = "button";
+      sendBtnInline.className = "icon-btn send-btn";
+      sendBtnInline.innerHTML = SEND_SVG;
+      sendBtnInline.title = "Send edited message — model will regenerate";
+      sendBtnInline.setAttribute("aria-label", "Send edited message");
+      sendBtnInline.addEventListener("click", () =>
+        commitEdit(userMsgDiv, ta.value.trim(), sendBtnInline, cancelBtn)
+      );
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "icon-btn cancel-btn";
+      cancelBtn.innerHTML = CANCEL_SVG;
+      cancelBtn.title = "Cancel edit";
+      cancelBtn.setAttribute("aria-label", "Cancel");
+      cancelBtn.addEventListener("click", () =>
+        cancelEdit(userMsgDiv, original)
+      );
+
+      actions.appendChild(sendBtnInline);
+      actions.appendChild(cancelBtn);
+    }
+
+    function cancelEdit(userMsgDiv, original) {
+      const ta = userMsgDiv.querySelector(".edit-area");
+      const actions = userMsgDiv.querySelector(".msg-actions");
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.textContent = original;
+      if (ta) ta.replaceWith(body);
+      if (actions) {
+        actions.remove();
+        attachActionsToUserMessage(userMsgDiv);
+      }
+    }
+
+    // ─── Multi-version turn overlay ──────────────────────────────
+    // Each user-message DOM node carries `_turnVersions` (array of
+    // version objects) and `_turnIndex` (currently-displayed version).
+    // When ≥ 2 versions exist, a `‹ N / M ›` switcher is rendered in
+    // the user bubble's action row. Versions live in browser memory
+    // only — reload returns to a single version. See plan section 2.
+
+    function _versionFromAssistantDiv(assistDiv, userText) {
+      // Convert the live assistant DOM node into a captured version
+      // record. Tier / sources / suggestedMode were stashed on the
+      // dataset by append().
+      let sources = [];
+      let notCited = [];
+      try { sources = JSON.parse(assistDiv.dataset.sources || "[]"); } catch (_) {}
+      try { notCited = JSON.parse(assistDiv.dataset.retrievedNotCited || "[]"); } catch (_) {}
+      return {
+        userText: userText,
+        assistantText: assistDiv.dataset.rawText || "",
+        tier: assistDiv.dataset.tier || null,
+        sources,
+        retrievedNotCited: notCited,
+        suggestedMode: assistDiv.dataset.suggestedMode || null,
+      };
+    }
+
+    // Detach every sibling AFTER assistDiv and return the nodes in
+    // order. Used so a regenerate / edit-retry can store the current
+    // "follow-up chain" with the outgoing version and restore it later
+    // when the user navigates back through the ‹ N / M › overlay.
+    function _detachTailAfter(assistDiv) {
+      const tail = [];
+      let next = assistDiv.nextSibling;
+      while (next) {
+        const after = next.nextSibling;
+        tail.push(next);
+        next.remove();
+        next = after;
+      }
+      return tail;
+    }
+
+    function _attachTailAfter(assistDiv, tail) {
+      if (!tail || !tail.length) return;
+      let anchor = assistDiv;
+      for (const node of tail) {
+        anchor.parentNode.insertBefore(node, anchor.nextSibling);
+        anchor = node;
+      }
+    }
+
+    // Replace the assistant bubble's body with an italic "Regenerating…"
+    // placeholder during a regen / edit-retry. Returns the previous
+    // innerHTML + dataset values so the caller can restore them on error.
+    // On success, the existing replaceAssistantContent() path overwrites
+    // the placeholder with the new answer, so no manual restore is
+    // needed.
+    function _blankAssistantForRegen(assistDiv) {
+      const prev = {
+        html: assistDiv.innerHTML,
+        raw: assistDiv.dataset.rawText,
+        tier: assistDiv.dataset.tier,
+        sources: assistDiv.dataset.sources,
+        notCited: assistDiv.dataset.retrievedNotCited,
+        suggested: assistDiv.dataset.suggestedMode,
+      };
+      assistDiv.innerHTML =
+        '<div class="msg-body regen-pending"><em>Regenerating…</em></div>';
+      return prev;
+    }
+
+    function _restoreAssistantAfterRegenError(assistDiv, prev) {
+      if (!prev) return;
+      assistDiv.innerHTML = prev.html;
+      if (prev.raw != null) assistDiv.dataset.rawText = prev.raw;
+      if (prev.tier != null) assistDiv.dataset.tier = prev.tier;
+      if (prev.sources != null) assistDiv.dataset.sources = prev.sources;
+      if (prev.notCited != null) assistDiv.dataset.retrievedNotCited = prev.notCited;
+      if (prev.suggested != null) assistDiv.dataset.suggestedMode = prev.suggested;
+    }
+
+    // Returns true iff `userMsgDiv` is the most-recent `.msg-user` in
+    // the conversation pane. Used to restrict the pencil-edit button:
+    // edit-retry only supports editing the LATEST user message because
+    // the backend's restore_snapshot rolls back exactly one turn, not
+    // an arbitrary position in history.
+    function _isLatestUserMsg(userMsgDiv) {
+      const all = convo.querySelectorAll(".msg-user");
+      return all.length > 0 && all[all.length - 1] === userMsgDiv;
+    }
+
+    function _refreshEditButtonVisibility() {
+      // Edit is now allowed on every user message. The backend's
+      // /edit_retry endpoint accepts an optional user_msg_position
+      // and rewinds the conversation to that point, so older edits
+      // are safe. Kept as a no-op for back-compat in case future
+      // code still calls it.
+      return;
+    }
+
+    function _ensureTurnVersions(userMsgDiv) {
+      // Lazy-init the version array from the current DOM pair.
+      if (userMsgDiv._turnVersions) return;
+      const assistDiv = userMsgDiv.nextElementSibling;
+      if (!assistDiv || !assistDiv.classList.contains("msg-assistant")) return;
+      userMsgDiv._turnVersions = [
+        _versionFromAssistantDiv(assistDiv, userMsgDiv.dataset.rawText || ""),
+      ];
+      userMsgDiv._turnIndex = 0;
+    }
+
+    function _findUserActionsRow(userMsgDiv) {
+      let actions = userMsgDiv.querySelector(".msg-actions");
+      if (!actions) {
+        attachActionsToUserMessage(userMsgDiv);
+        actions = userMsgDiv.querySelector(".msg-actions");
+      }
+      return actions;
+    }
+
+    function renderTurnSwitcher(userMsgDiv) {
+      const actions = _findUserActionsRow(userMsgDiv);
+      if (!actions) return;
+      // Remove any pre-existing switcher.
+      const old = actions.querySelector(".turn-versions");
+      if (old) old.remove();
+      const versions = userMsgDiv._turnVersions || [];
+      if (versions.length < 2) return;
+      const idx = userMsgDiv._turnIndex || 0;
+      const wrap = document.createElement("div");
+      wrap.className = "turn-versions";
+      wrap.innerHTML = `
+        <button type="button" class="turn-nav prev" aria-label="Previous version">‹</button>
+        <span class="turn-count">${idx + 1} / ${versions.length}</span>
+        <button type="button" class="turn-nav next" aria-label="Next version">›</button>
+      `;
+      const prevBtn = wrap.querySelector(".prev");
+      const nextBtn = wrap.querySelector(".next");
+      if (idx <= 0) prevBtn.disabled = true;
+      if (idx >= versions.length - 1) nextBtn.disabled = true;
+      prevBtn.addEventListener("click", () => goToVersion(userMsgDiv, idx - 1));
+      nextBtn.addEventListener("click", () => goToVersion(userMsgDiv, idx + 1));
+      actions.appendChild(wrap);
+    }
+
+    function replaceAssistantContent(assistDiv, version) {
+      // In-place rewrite of an existing assistant message div to
+      // reflect a different version. Re-attaches action buttons and
+      // any OUT_OF_SCOPE switch button.
+      assistDiv.dataset.rawText = version.assistantText || "";
+      assistDiv.dataset.tier = version.tier || "";
+      assistDiv.dataset.sources = JSON.stringify(version.sources || []);
+      assistDiv.dataset.retrievedNotCited = JSON.stringify(version.retrievedNotCited || []);
+      assistDiv.dataset.suggestedMode = version.suggestedMode || "";
+      assistDiv.innerHTML =
+        tierBanner(version.tier) +
+        `<div class="msg-body">${renderMarkdown(version.assistantText || "")}</div>` +
+        sourcesBlock(version.sources || [], version.retrievedNotCited || []);
+      // Re-attach actions. For OUT_OF_SCOPE versions the inline
+      // [[SWITCH:<mode>]] marker (rendered by decorateSwitchMarkers
+      // during renderMarkdown above) already produced the Switch
+      // button inside the body — no extra action row needed.
+      const suggested = version.suggestedMode;
+      if (suggested && MODE_LABEL[suggested] && suggested !== currentMode) {
+        // Inline Switch + Continue buttons already rendered by renderMarkdown.
+      } else {
+        attachActionsToAssistantMessage(assistDiv, true);
+      }
+    }
+
+    function goToVersion(userMsgDiv, idx) {
+      const versions = userMsgDiv._turnVersions || [];
+      if (!versions.length) return;
+      const clamped = Math.max(0, Math.min(versions.length - 1, idx));
+      const oldIdx = userMsgDiv._turnIndex || 0;
+      const assistDiv = userMsgDiv.nextElementSibling;
+      // Snapshot the OUTGOING tail (everything currently after the
+      // assistant) onto the outgoing version. Skipped when we're not
+      // actually switching (e.g., pushTurnVersion handed in the same
+      // index it set just before).
+      if (assistDiv && assistDiv.classList.contains("msg-assistant")
+          && oldIdx !== clamped) {
+        versions[oldIdx].tail = _detachTailAfter(assistDiv);
+      }
+      userMsgDiv._turnIndex = clamped;
+      const v = versions[clamped];
+      // Update user msg body + rawText.
+      userMsgDiv.dataset.rawText = v.userText || "";
+      const userBody = userMsgDiv.querySelector(".msg-body");
+      if (userBody) userBody.textContent = v.userText || "";
+      // Update assistant sibling + restore the incoming version's tail.
+      if (assistDiv && assistDiv.classList.contains("msg-assistant")) {
+        replaceAssistantContent(assistDiv, v);
+        _attachTailAfter(assistDiv, v.tail);
+      }
+      renderTurnSwitcher(userMsgDiv);
+    }
+
+    function pushTurnVersion(userMsgDiv, newVersion) {
+      _ensureTurnVersions(userMsgDiv);
+      if (!userMsgDiv._turnVersions) {
+        userMsgDiv._turnVersions = [];
+      }
+      userMsgDiv._turnVersions.push(newVersion);
+      userMsgDiv._turnIndex = userMsgDiv._turnVersions.length - 1;
+      goToVersion(userMsgDiv, userMsgDiv._turnIndex);
+      // pushTurnVersion is invoked by retryAssistant + commitEdit;
+      // both reset the tail to empty, so the user msg this version
+      // belongs to is once again the "latest" in the visible pane.
+      _refreshEditButtonVisibility();
+    }
+
+    async function commitEdit(userMsgDiv, newText, sendBtnInline, cancelBtn) {
+      if (!newText) return;
+      if (!sessionId) return;
+
+      _ensureTurnVersions(userMsgDiv);
+
+      sendBtnInline.disabled = true;
+      cancelBtn.disabled = true;
+
+      // Snap the user bubble back to normal gray-bubble shape with
+      // the new text immediately — no "stuck in edit mode" look
+      // during the await window. The status spinner appears below.
+      cancelEdit(userMsgDiv, newText);
+
+      // Position of this user message among all .msg-user siblings,
+      // 0-indexed. The backend uses this to know whether the edit
+      // targets the LATEST turn (single-turn rewind) or an earlier
+      // one (multi-turn rewind: truncate everything after this turn
+      // in both the session and the DB).
+      const allUserMsgs = Array.from(convo.querySelectorAll(".msg-user"));
+      const userMsgPosition = allUserMsgs.indexOf(userMsgDiv);
+
+      // Capture the follow-up chain BEFORE regenerating so navigating
+      // back to this version via ‹ restores it later. Also clears the
+      // pane of orphan turns generated against the OLD user message.
+      const assistDiv = userMsgDiv.nextElementSibling;
+      let savedTail = [];
+      let savedTailIdx = 0;
+      const canDetach = assistDiv && assistDiv.classList.contains("msg-assistant")
+                        && userMsgDiv._turnVersions;
+      if (canDetach) {
+        savedTailIdx = userMsgDiv._turnIndex || 0;
+        savedTail = _detachTailAfter(assistDiv);
+        userMsgDiv._turnVersions[savedTailIdx].tail = savedTail;
+      }
+
+      // Blank the OLD assistant bubble immediately so the user doesn't
+      // stare at obsolete content while the edit re-runs. Restored on
+      // error.
+      const prevAssist = (assistDiv && assistDiv.classList.contains("msg-assistant"))
+        ? _blankAssistantForRegen(assistDiv)
+        : null;
+
+      const restoreTailOnError = () => {
+        if (canDetach) {
+          userMsgDiv._turnVersions[savedTailIdx].tail = [];
+          _attachTailAfter(assistDiv, savedTail);
+        }
+        if (prevAssist) {
+          _restoreAssistantAfterRegenError(assistDiv, prevAssist);
+        }
+      };
+
+      // Switch the main input + send button into busy mode and arm an
+      // AbortController so the stop button can cancel this edit
+      // (mirrors send()'s lifecycle).
+      input.disabled = true;
+      setSendButtonState("busy");
+      const ctrl = new AbortController();
+      activeAbortController = ctrl;
+
+      const status = appendStatus("Re-running with edited message…");
+
+      try {
+        const res = await fetch("/edit_retry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            session_id: sessionId,
+            new_message: newText,
+            model: modelSelect.value || null,
+            conversation_id: currentConversationId,
+            user_msg_position: userMsgPosition,
+          }),
+          signal: ctrl.signal,
+        });
+        status.remove();
+        if (!res.ok) {
+          const errText = await res.text();
+          // Bubble stays with the new text. User can pencil-edit
+          // again to revert. Restore the OLD tail + assistant body.
+          restoreTailOnError();
+          append("assistant", `(edit_retry HTTP ${res.status}: ${errText})`);
+          return;
+        }
+        const data = await res.json();
+        if (data.session_id) sessionId = data.session_id;
+        if (data.conversation_id != null) currentConversationId = data.conversation_id;
+        // Push as next version. New version starts with an empty tail.
+        // pushTurnVersion → goToVersion → replaceAssistantContent
+        // rewrites the assistant body in place — no second cancelEdit
+        // needed (the user bubble already swapped at the top).
+        pushTurnVersion(userMsgDiv, {
+          userText: newText,
+          assistantText: data.reply,
+          tier: data.tier,
+          sources: data.sources,
+          retrievedNotCited: data.retrieved_not_cited,
+          suggestedMode: data.suggested_mode || null,
+          tail: [],
+        });
+      } catch (e) {
+        status.remove();
+        restoreTailOnError();
+        if (e && e.name === "AbortError") {
+          append("assistant", "(stopped — your turn was cancelled)");
+        } else {
+          append("assistant", "(edit_retry failed: " + e.message + ")");
+        }
+      } finally {
+        activeAbortController = null;
+        setSendButtonState(currentMode ? "ready" : "locked");
+        input.disabled = !currentMode;
+      }
+    }
+
+    // Shown before any mode is picked — a friendly orientation card that
+    // disappears as soon as the mode-card click triggers loadGreeting().
+    function renderWelcomeCard() {
+      const div = document.createElement("div");
+      div.className = "welcome-card";
+      div.innerHTML = `
+        <h2>Hi, I'm your <strong>Biofloc GPT</strong>!</h2>
+        <p class="welcome-lead">Decision support for biofloc shrimp &amp; fish farming. Pick a mode:</p>
+        <ul class="welcome-modes">
+          <li><strong>Startup</strong>: design a new biofloc system</li>
+          <li><strong>Maintenance</strong>: day-to-day operational guidance</li>
+          <li><strong>Troubleshooting</strong>: diagnose problems in an active system</li>
+        </ul>
+        <p class="welcome-note">Grounded in peer-reviewed biofloc literature and reference materials.</p>
+      `;
+      convo.appendChild(div);
+    }
+
+    function appendStatus(text) {
+      const div = document.createElement("div");
+      div.className = "status";
+      div.innerHTML = `<span class="spinner"></span>${escapeHtml(text)}`;
+      convo.appendChild(div);
+      convo.scrollTop = convo.scrollHeight;
+      return div;
+    }
+
+    async function loadGreeting(mode) {
+      try {
+        const res = await fetch(`/greeting?mode=${encodeURIComponent(mode)}`);
+        const data = await res.json();
+        append("assistant", data.greeting, null, null);
+      } catch (e) {
+        append("assistant", "(failed to load greeting: " + e.message + ")");
+      }
+      // If the user just clicked a Switch-to-mode button, the original
+      // message + carried summary were stashed in pendingSwitch. Now
+      // that the new mode's greeting is in place, render the carry-over
+      // note and auto-send the original message.
+      if (pendingSwitch && pendingSwitch.targetMode === mode) {
+        const { message, priorContext, sourceMode } = pendingSwitch;
+        pendingSwitch = null;
+        if (priorContext) renderContextNote(priorContext);
+        input.value = message;
+        autosizeInput();
+        send({ priorContext, sourceMode });
+      }
+    }
+
+    function renderContextNote(summary) {
+      const div = document.createElement("div");
+      div.className = "context-note";
+      div.innerHTML = `<em>Continuing from prior chat:</em> ${escapeHtml(summary)}`;
+      convo.appendChild(div);
+      convo.scrollTop = convo.scrollHeight;
+    }
+
+    async function switchModeAndResend(targetMode) {
+      // Recover the user's original message — the most recent user
+      // bubble in the current conversation.
+      const userMsgs = convo.querySelectorAll(".msg-user");
+      const last = userMsgs[userMsgs.length - 1];
+      const originalText = last?.dataset.rawText || "";
+      if (!originalText) return;
+
+      // Ask the server for a 1-2 sentence summary of the prior chat so
+      // species / system details / intent cross the mode boundary.
+      let priorSummary = "";
+      if (sessionId) {
+        try {
+          const sumRes = await fetch("/switch_mode_summary", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ session_id: sessionId }),
+          });
+          if (sumRes.ok) {
+            const sumData = await sumRes.json();
+            const s = (sumData.summary || "").trim();
+            if (s && s.toUpperCase() !== "NONE") priorSummary = s;
+          }
+        } catch (_) { /* best-effort */ }
+      }
+
+      // Stash and switch — loadGreeting picks up `pendingSwitch` and
+      // sends the original message after the greeting renders.
+      pendingSwitch = {
+        targetMode,
+        sourceMode: currentMode,
+        message: originalText,
+        priorContext: priorSummary,
+      };
+      pickMode(targetMode);
+    }
+
+    async function continueInCurrentMode(mode) {
+      // User clicked "Continue in <current mode>" on an OUT_OF_SCOPE
+      // reply — stay here, roll back the OUT_OF_SCOPE turn on the
+      // server, and re-run the same user question with scope check
+      // bypassed.
+      const userMsgs = convo.querySelectorAll(".msg-user");
+      const last = userMsgs[userMsgs.length - 1];
+      const originalText = last?.dataset.rawText || "";
+      if (!originalText) return;
+
+      // Remove the OUT_OF_SCOPE assistant bubble — it's being
+      // replaced by the real answer.
+      const lastMsg = convo.lastElementChild;
+      if (lastMsg && lastMsg.classList.contains("msg-assistant")) {
+        lastMsg.remove();
+      }
+
+      input.disabled = true;
+      setSendButtonState("busy");
+      const status = appendStatus("Re-running in current mode…");
+
+      try {
+        const res = await fetch("/continue_in_mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            session_id: sessionId,
+            conversation_id: currentConversationId,
+            message: originalText,
+            model: modelSelect.value || null,
+          }),
+        });
+        status.remove();
+        if (!res.ok) {
+          const errText = await res.text();
+          append("assistant", `(HTTP ${res.status}: ${errText})`);
+          return;
+        }
+        const data = await res.json();
+        if (data.session_id) sessionId = data.session_id;
+        if (data.conversation_id != null) {
+          currentConversationId = data.conversation_id;
+        }
+        if (currentUser) loadHistory();
+        append(
+          "assistant",
+          data.reply,
+          data.tier,
+          data.sources,
+          data.retrieved_not_cited,
+          data.suggested_mode,
+        );
+      } catch (e) {
+        status.remove();
+        append("assistant", "(continue failed: " + e.message + ")");
+      } finally {
+        setSendButtonState(currentMode ? "ready" : "locked");
+        input.disabled = !currentMode;
+      }
+    }
+
+    async function loadModels() {
+      try {
+        const res = await fetch("/models");
+        const data = await res.json();
+        const remembered = localStorage.getItem(MODEL_STORAGE_KEY);
+        const initial = (remembered && data.models.some(m => m.id === remembered))
+          ? remembered
+          : (data.default || (data.models[0] && data.models[0].id));
+        modelSelect.innerHTML = "";
+        for (const m of data.models) {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = `${m.id}  (${m.model_id})`;
+          if (m.id === initial) opt.selected = true;
+          modelSelect.appendChild(opt);
+        }
+        renderModelPickerMenu(data.models);
+        syncModelPickerLabel();
+      } catch (e) {
+        modelSelect.innerHTML = "";
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "(failed to load)";
+        modelSelect.appendChild(opt);
+        modelPickerLabel.textContent = "(failed to load)";
+      }
+    }
+
+    function syncModelPickerLabel() {
+      const sel = modelSelect.value;
+      if (!sel) {
+        modelPickerLabel.textContent = "(no model)";
+        return;
+      }
+      modelPickerLabel.textContent = sel;
+      modelPickerMenu.querySelectorAll(".model-picker-item").forEach(b => {
+        b.classList.toggle("active", b.dataset.modelId === sel);
+      });
+    }
+
+    function renderModelPickerMenu(models) {
+      modelPickerMenu.innerHTML = "";
+      for (const m of models) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "model-picker-item";
+        btn.dataset.modelId = m.id;
+        btn.textContent = `${m.id} (${m.model_id})`;
+        btn.addEventListener("click", () => {
+          modelSelect.value = m.id;
+          modelSelect.dispatchEvent(new Event("change"));
+          syncModelPickerLabel();
+          modelPickerMenu.hidden = true;
+          modelPickerBtn.setAttribute("aria-expanded", "false");
+        });
+        modelPickerMenu.appendChild(btn);
+      }
+    }
+
+    async function send(opts) {
+      if (activeAbortController) {
+        // Tell the server FIRST so it can short-circuit at its next
+        // stage checkpoint and skip persistence; then abort our local
+        // fetch for instant UI feedback. keepalive lets this POST
+        // survive even though we're about to abort the parent context.
+        if (sessionId) {
+          fetch("/cancel", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ session_id: sessionId }),
+            keepalive: true,
+          }).catch(() => {});
+        }
+        activeAbortController.abort();
+        return;
+      }
+
+      // Optional caller args:
+      //   priorContext — a 1-2 sentence summary carried from a prior
+      //                  mode after a Switch click. Sent to the server
+      //                  so the new mode's LLM has context.
+      const priorContext = (opts && opts.priorContext) || null;
+      const sourceMode = (opts && opts.sourceMode) || null;
+
+      const text = input.value.trim();
+      if (!text) return;
+      append("user", text);
+      input.value = "";
+      autosizeInput();
+      const wasUrgent = urgentCb.checked;
+      urgentCb.checked = false;
+      urgentWrap.classList.remove("on");
+
+      input.disabled = true;
+      setSendButtonState("busy");
+
+      // Progressive status cycling. The server doesn't broadcast phase
+      // boundaries, so we time-cycle through approximate phrases. Phase
+      // durations (per user preference, not actual server timing):
+      //   Analyzing question   10s  (0  → 10s)
+      //   Retrieving sources   10s  (10 → 20s)
+      //   Analyzing context    10s  (20 → 30s)
+      //   Generating answer    10s  (30 → 40s)
+      //   Then alternate "Verifying citations…" ↔ "Generating answer…"
+      //   every 10s until the response arrives, so the status line
+      //   keeps visibly progressing on long generations.
+      const status = appendStatus("Analyzing question… (click ■ to stop)");
+      const setStatusText = (txt) => {
+        status.innerHTML = `<span class="spinner"></span>${escapeHtml(txt)}`;
+      };
+      let alternateInterval = null;
+      const phaseTimeouts = [
+        setTimeout(() => setStatusText("Retrieving sources… (click ■ to stop)"), 10000),
+        setTimeout(() => setStatusText("Analyzing context… (click ■ to stop)"), 20000),
+        setTimeout(() => setStatusText("Generating answer… (click ■ to stop)"), 30000),
+        setTimeout(() => {
+          setStatusText("Verifying citations… (click ■ to stop)");
+          // Next tick (10s later) flips to "Generating answer…", then
+          // back to "Verifying citations…" 10s after that, ad infinitum.
+          let showGenerating = true;
+          alternateInterval = setInterval(() => {
+            setStatusText(
+              showGenerating
+                ? "Generating answer… (click ■ to stop)"
+                : "Verifying citations… (click ■ to stop)"
+            );
+            showGenerating = !showGenerating;
+          }, 10000);
+        }, 40000),
+      ];
+      const clearPhaseTimers = () => {
+        phaseTimeouts.forEach(clearTimeout);
+        if (alternateInterval) {
+          clearInterval(alternateInterval);
+          alternateInterval = null;
+        }
+      };
+
+      const ctrl = new AbortController();
+      activeAbortController = ctrl;
+
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            session_id: sessionId,
+            mode: currentMode,
+            message: text,
+            urgent: wasUrgent,
+            model: modelSelect.value || null,
+            conversation_id: currentConversationId,
+            prior_context: priorContext,
+            source_mode: sourceMode,
+          }),
+          signal: ctrl.signal,
+        });
+        clearPhaseTimers();
+        status.remove();
+        if (!res.ok) {
+          const errText = await res.text();
+          append("assistant", `(HTTP ${res.status}: ${errText})`);
+        } else {
+          const data = await res.json();
+          sessionId = data.session_id;
+          // Capture the server-allocated conversation id so subsequent
+          // turns of this same chat append to the same persisted row.
+          if (data.conversation_id != null) {
+            currentConversationId = data.conversation_id;
+          }
+          if (currentUser) {
+            pendingNewChat = false;
+            loadHistory();
+          }
+          append(
+            "assistant",
+            data.reply,
+            data.tier,
+            data.sources,
+            data.retrieved_not_cited,
+            data.suggested_mode,
+          );
+        }
+      } catch (e) {
+        clearPhaseTimers();
+        status.remove();
+        if (e && e.name === "AbortError") {
+          append("assistant", "(stopped — your turn was cancelled)");
+        } else {
+          append("assistant", "(network error: " + e.message + ")");
+        }
+      } finally {
+        activeAbortController = null;
+        setSendButtonState(currentMode ? "ready" : "locked");
+        input.disabled = !currentMode;
+        input.focus();
+      }
+    }
+
+    async function retryOlderAssistant(assistantMsgDiv, userMsgDiv, btn) {
+      // Older-position regenerate. Reuse the edit-retry multi-turn
+      // rewind path — same user text, no user-bubble DOM swap needed.
+      // Same tail-detach + blank-bubble + spinner choreography as the
+      // latest-position retry so the visual flow feels identical.
+      _ensureTurnVersions(userMsgDiv);
+      btn.disabled = true;
+
+      const originalUserText = userMsgDiv.dataset.rawText || "";
+      const allUserMsgs = Array.from(convo.querySelectorAll(".msg-user"));
+      const userMsgPosition = allUserMsgs.indexOf(userMsgDiv);
+
+      let savedTail = [];
+      let savedTailIdx = userMsgDiv._turnIndex || 0;
+      if (userMsgDiv._turnVersions) {
+        savedTail = _detachTailAfter(assistantMsgDiv);
+        userMsgDiv._turnVersions[savedTailIdx].tail = savedTail;
+      }
+      const prevAssist = _blankAssistantForRegen(assistantMsgDiv);
+
+      // Switch main input + send button to busy mode and arm an
+      // AbortController so the stop button can cancel this retry.
+      input.disabled = true;
+      setSendButtonState("busy");
+      const ctrl = new AbortController();
+      activeAbortController = ctrl;
+
+      const status = appendStatus("Regenerating answer…");
+
+      const restoreOnError = () => {
+        if (userMsgDiv._turnVersions) {
+          userMsgDiv._turnVersions[savedTailIdx].tail = [];
+        }
+        _attachTailAfter(assistantMsgDiv, savedTail);
+        _restoreAssistantAfterRegenError(assistantMsgDiv, prevAssist);
+      };
+
+      try {
+        const res = await fetch("/edit_retry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            session_id: sessionId,
+            new_message: originalUserText,
+            model: modelSelect.value || null,
+            conversation_id: currentConversationId,
+            user_msg_position: userMsgPosition,
+          }),
+          signal: ctrl.signal,
+        });
+        status.remove();
+        if (!res.ok) {
+          const errText = await res.text();
+          btn.disabled = false;
+          restoreOnError();
+          append("assistant", `(retry HTTP ${res.status}: ${errText})`);
+          return;
+        }
+        const data = await res.json();
+        if (data.session_id) sessionId = data.session_id;
+        if (data.conversation_id != null) currentConversationId = data.conversation_id;
+        // Push as a new version on this user message; tail starts empty.
+        pushTurnVersion(userMsgDiv, {
+          userText: originalUserText,
+          assistantText: data.reply,
+          tier: data.tier,
+          sources: data.sources,
+          retrievedNotCited: data.retrieved_not_cited,
+          suggestedMode: data.suggested_mode || null,
+          tail: [],
+        });
+      } catch (e) {
+        status.remove();
+        btn.disabled = false;
+        restoreOnError();
+        if (e && e.name === "AbortError") {
+          append("assistant", "(stopped — your turn was cancelled)");
+        } else {
+          append("assistant", "(retry failed: " + e.message + ")");
+        }
+      } finally {
+        activeAbortController = null;
+        setSendButtonState(currentMode ? "ready" : "locked");
+        input.disabled = !currentMode;
+      }
+    }
+
+    async function retryAssistant(assistantMsgDiv, btn) {
+      if (!sessionId) return;
+      // The preceding user msg is what we attach versions to.
+      const userMsgDiv = assistantMsgDiv.previousElementSibling;
+
+      // Route OLDER-position retries through /edit_retry's multi-turn
+      // rewind: keep the same user text, but the backend truncates
+      // session + DB to before this turn and re-runs cleanly. The
+      // LATEST assistant keeps using /retry (existing path) which
+      // re-runs without truncation (cheaper, mode-regenerate semantics).
+      const allAssistants = convo.querySelectorAll(".msg-assistant");
+      const isLatest = allAssistants[allAssistants.length - 1] === assistantMsgDiv;
+
+      if (!isLatest && userMsgDiv && userMsgDiv.classList.contains("msg-user")) {
+        return retryOlderAssistant(assistantMsgDiv, userMsgDiv, btn);
+      }
+
+      if (!userMsgDiv || !userMsgDiv.classList.contains("msg-user")) {
+        // No preceding user bubble — fall back to the old behavior.
+        btn.disabled = true;
+      } else {
+        _ensureTurnVersions(userMsgDiv);
+        btn.disabled = true;
+      }
+
+      // Capture the current follow-up chain BEFORE regenerating so
+      // navigating back to this version via ‹ restores it later.
+      // Also clears the pane of orphan turns that were generated
+      // against the OLD assistant content.
+      let savedTail = [];
+      let savedTailIdx = 0;
+      if (userMsgDiv && userMsgDiv._turnVersions) {
+        savedTailIdx = userMsgDiv._turnIndex || 0;
+        savedTail = _detachTailAfter(assistantMsgDiv);
+        userMsgDiv._turnVersions[savedTailIdx].tail = savedTail;
+      }
+
+      // Blank the OLD assistant bubble immediately so the user doesn't
+      // stare at obsolete content for 8–30 s. Restored on error.
+      const prevAssist = _blankAssistantForRegen(assistantMsgDiv);
+
+      // Switch main input + send button to busy mode and arm an
+      // AbortController so the stop button can cancel this retry.
+      input.disabled = true;
+      setSendButtonState("busy");
+      const ctrl = new AbortController();
+      activeAbortController = ctrl;
+
+      // Visible spinner — without this the user thinks the app froze
+      // because only the button greys out.
+      const status = appendStatus("Regenerating answer…");
+
+      const restoreTailOnError = () => {
+        if (userMsgDiv && userMsgDiv._turnVersions) {
+          userMsgDiv._turnVersions[savedTailIdx].tail = [];
+        }
+        _attachTailAfter(assistantMsgDiv, savedTail);
+        _restoreAssistantAfterRegenError(assistantMsgDiv, prevAssist);
+      };
+
+      // Route latest-position regenerate through /edit_retry's single-
+      // turn rewind path (omit user_msg_position so the backend takes
+      // the restore_snapshot branch). That rolls history back to the
+      // pre-turn snapshot — wiping any in-turn augmentations like the
+      // troubleshoot intake auto-chain's diag_augmented entry — and
+      // re-runs the full <mode>_turn with the ORIGINAL user text, so
+      // the LLM sees real user prose again instead of a chunks-only
+      // synthetic "user" message.
+      const originalUserText = userMsgDiv && userMsgDiv.classList.contains("msg-user")
+        ? (userMsgDiv.dataset.rawText || "")
+        : "";
+      try {
+        const res = await fetch("/edit_retry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            session_id: sessionId,
+            new_message: originalUserText,
+            model: modelSelect.value || null,
+            conversation_id: currentConversationId,
+          }),
+          signal: ctrl.signal,
+        });
+        status.remove();
+        if (!res.ok) {
+          const errText = await res.text();
+          btn.disabled = false;
+          restoreTailOnError();
+          append("assistant", `(retry HTTP ${res.status}: ${errText})`);
+          return;
+        }
+        const data = await res.json();
+        if (data.session_id) {
+          sessionId = data.session_id;
+        }
+        if (data.conversation_id != null) {
+          currentConversationId = data.conversation_id;
+        }
+        if (userMsgDiv && userMsgDiv.classList.contains("msg-user")) {
+          // Same user text — only the assistant content differs across
+          // retry versions. New version starts with an empty tail.
+          const userText = userMsgDiv.dataset.rawText || "";
+          pushTurnVersion(userMsgDiv, {
+            userText,
+            assistantText: data.reply,
+            tier: data.tier,
+            sources: data.sources,
+            retrievedNotCited: data.retrieved_not_cited,
+            suggestedMode: data.suggested_mode || null,
+            tail: [],
+          });
+        } else {
+          // No anchor — fall back to legacy replace behavior. The tail
+          // is already detached above; replace the assistant in place.
+          let node = assistantMsgDiv;
+          while (node) {
+            const next = node.nextSibling;
+            node.remove();
+            node = next;
+          }
+          append("assistant", data.reply, data.tier, data.sources, data.retrieved_not_cited, data.suggested_mode);
+        }
+      } catch (e) {
+        status.remove();
+        btn.disabled = false;
+        restoreTailOnError();
+        if (e && e.name === "AbortError") {
+          append("assistant", "(stopped — your turn was cancelled)");
+        } else {
+          append("assistant", "(retry failed: " + e.message + ")");
+        }
+      } finally {
+        activeAbortController = null;
+        setSendButtonState(currentMode ? "ready" : "locked");
+        input.disabled = !currentMode;
+      }
+    }
+
+    async function copyAssistantMessage(assistantMsgDiv, btn) {
+      const text = assistantMsgDiv.dataset.rawText || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const originalHtml = btn.innerHTML;
+        btn.innerHTML = CHECK_SVG;
+        btn.classList.add("copied");
+        btn.title = "Copied!";
+        setTimeout(() => {
+          btn.innerHTML = originalHtml;
+          btn.classList.remove("copied");
+          btn.title = "Copy this message to clipboard";
+        }, 1500);
+      } catch (e) {
+        console.warn("Clipboard copy failed:", e);
+        btn.title = "Copy failed: " + e.message;
+      }
+    }
+
+    async function resetConversation() {
+      if (activeAbortController) {
+        activeAbortController.abort();
+      }
+      if (sessionId) {
+        try {
+          await fetch("/reset", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId }),
+          });
+        } catch (_) { /* best-effort */ }
+      }
+      sessionId = null;
+      convo.innerHTML = "";
+      if (currentMode) {
+        await loadGreeting(currentMode);
+      } else {
+        renderWelcomeCard();
+      }
+    }
+
+    function applyModeGating() {
+      const ready = !!currentMode;
+      input.disabled = !ready;
+      input.placeholder = ready
+        ? "Type your message and press Enter…"
+        : "Select a mode to begin…";
+      if (!activeAbortController) {
+        setSendButtonState(ready ? "ready" : "locked");
+      }
+      urgentWrap.hidden = currentMode !== "troubleshoot";
+      // Mode-picker visual sync: chip label + active menu item.
+      modePickerItems.forEach(item => {
+        item.classList.toggle("active", item.dataset.mode === currentMode);
+      });
+      if (currentMode && MODE_LABEL[currentMode]) {
+        modePickerLabel.textContent = MODE_LABEL[currentMode];
+        modePickerBtn.classList.remove("unset");
+      } else {
+        modePickerLabel.textContent = "Select mode";
+        modePickerBtn.classList.add("unset");
+      }
+    }
+
+    function onModeChange() {
+      currentMode = modeSelect.value;
+      // Picking a mode starts a new chat — drop any active conversation
+      // binding so the next turn allocates a fresh conversation row.
+      currentConversationId = null;
+      // Clear active highlight on history rows.
+      document.querySelectorAll(".history-row.active").forEach(r => r.classList.remove("active"));
+      applyModeGating();
+      resetConversation();
+      if (currentMode) input.focus();
+    }
+
+    // ─── Mode-card delegation ────────────────────────────────────
+    // Card clicks update the hidden <select id="mode"> and dispatch a
+    // 'change' event, so the existing modeSelect listener does the rest.
+    function pickMode(mode) {
+      if (!mode || mode === modeSelect.value) return;
+      modeSelect.value = mode;
+      modeSelect.dispatchEvent(new Event("change"));
+      // On narrow screens, close the sidebar after picking a mode so the
+      // user lands in the conversation area immediately.
+      if (NARROW_MQ.matches) {
+        setSidebarOpen(false);
+      }
+    }
+
+    // ─── Sidebar open/close (mobile) ─────────────────────────────
+    function setSidebarOpen(open) {
+      sidebar.dataset.open = open ? "true" : "false";
+      sidebarScrim.hidden = !open;
+      if (open) {
+        sidebarScrim.dataset.show = "true";
+      } else {
+        delete sidebarScrim.dataset.show;
+      }
+    }
+
+    function syncSidebarForViewport() {
+      // On wide viewports, the sidebar is always visible and the scrim is
+      // never shown. On narrow viewports we default to closed (CSS hides
+      // it via transform), but we still set the attribute so toggling
+      // works symmetrically.
+      if (NARROW_MQ.matches) {
+        setSidebarOpen(false);
+      } else {
+        sidebar.dataset.open = "true";
+        sidebarScrim.hidden = true;
+        delete sidebarScrim.dataset.show;
+      }
+    }
+
+    // ─── Auth + history ──────────────────────────────────────────
+
+    function applyAuthState() {
+      const signedIn = !!currentUser;
+      historySection.hidden = !signedIn;
+      anonHint.hidden = signedIn;
+      if (signedIn) {
+        accountAvatarGlyph.textContent = (currentUser.email[0] || "?").toUpperCase();
+        accountAvatar.classList.add("signed-in");
+        accountAvatar.title = currentUser.email;
+        accountMenuEmail.textContent = currentUser.email;
+        accountMenuEmail.hidden = false;
+        accountMenuSignin.hidden = true;
+        accountMenuSignup.hidden = true;
+        accountMenuSignout.hidden = false;
+      } else {
+        accountAvatarGlyph.textContent = "?";
+        accountAvatar.classList.remove("signed-in");
+        accountAvatar.title = "Account";
+        accountMenuEmail.hidden = true;
+        accountMenuSignin.hidden = false;
+        accountMenuSignup.hidden = false;
+        accountMenuSignout.hidden = true;
+        historyList.innerHTML = "";
+      }
+    }
+
+    async function fetchCurrentUser() {
+      try {
+        const res = await fetch("/auth/me", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = data.user;
+        } else {
+          currentUser = null;
+        }
+      } catch (_) {
+        currentUser = null;
+      }
+      applyAuthState();
+      if (currentUser) await loadHistory();
+    }
+
+    function clearAuthBanner() {
+      authError.hidden = true;
+      authError.textContent = "";
+      authError.classList.remove("success");
+    }
+
+    function openAuthModal(tab) {
+      setAuthTab(tab || "signin");
+      clearAuthBanner();
+      authEmail.value = "";
+      authPassword.value = "";
+      authModal.hidden = false;
+      setTimeout(() => authEmail.focus(), 0);
+    }
+
+    function closeAuthModal() { authModal.hidden = true; }
+
+    let authMode = "signin";
+    // `opts.preserveBanner` skips the banner reset; used by the
+    // post-signup flow that auto-switches to the Sign-in tab while
+    // leaving the success message visible.
+    function setAuthTab(tab, opts = {}) {
+      authMode = tab;
+      authTabSignin.classList.toggle("active", tab === "signin");
+      authTabSignup.classList.toggle("active", tab === "signup");
+      authSubmit.textContent = tab === "signup" ? "Create account" : "Sign in";
+      authPassword.autocomplete = tab === "signup" ? "new-password" : "current-password";
+      if (!opts.preserveBanner) clearAuthBanner();
+    }
+
+    async function submitAuth() {
+      const email = authEmail.value.trim();
+      const password = authPassword.value;
+      if (!email || !password) {
+        authError.textContent = "Email and password are required.";
+        authError.hidden = false;
+        return;
+      }
+      authSubmit.disabled = true;
+      authError.hidden = true;
+      const wasSignup = authMode === "signup";
+      try {
+        const endpoint = wasSignup ? "/auth/signup" : "/auth/login";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ email, password }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          authError.textContent = data.detail || `HTTP ${res.status}`;
+          authError.hidden = false;
+        } else if (wasSignup) {
+          // Signup completed but the server does NOT auto-log the user
+          // in. Switch to the Sign-in tab and ask for their password
+          // again so they can verify it. Email is pre-filled.
+          setAuthTab("signin", { preserveBanner: true });
+          clearAuthBanner();
+          authError.classList.add("success");
+          authError.textContent = `Account created for ${email}. Please sign in with your password.`;
+          authError.hidden = false;
+          authEmail.value = email;
+          authPassword.value = "";
+          setTimeout(() => authPassword.focus(), 0);
+        } else {
+          const data = await res.json();
+          currentUser = data.user;
+          closeAuthModal();
+          applyAuthState();
+          await loadHistory();
+        }
+      } catch (e) {
+        authError.textContent = "Network error: " + e.message;
+        authError.hidden = false;
+      } finally {
+        authSubmit.disabled = false;
+      }
+    }
+
+    async function signOut() {
+      try {
+        await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+      } catch (_) { /* best-effort */ }
+      currentUser = null;
+      currentConversationId = null;
+      pendingNewChat = false;
+      applyAuthState();
+    }
+
+    function formatRelativeTime(iso) {
+      // Server returns "YYYY-MM-DD HH:MM:SS" in UTC.
+      if (!iso) return "";
+      const d = new Date(iso.replace(" ", "T") + "Z");
+      const diff = (Date.now() - d.getTime()) / 1000;
+      if (diff < 60) return "just now";
+      if (diff < 3600) return Math.floor(diff / 60) + "m";
+      if (diff < 86400) return Math.floor(diff / 3600) + "h";
+      if (diff < 86400 * 7) return Math.floor(diff / 86400) + "d";
+      return d.toLocaleDateString();
+    }
+
+    async function loadHistory() {
+      if (!currentUser) return;
+      try {
+        const res = await fetch("/conversations", { credentials: "same-origin" });
+        if (!res.ok) {
+          historyList.innerHTML = `<div class="history-empty">(failed to load: ${res.status})</div>`;
+          return;
+        }
+        const data = await res.json();
+        renderHistory(data.conversations || []);
+      } catch (e) {
+        historyList.innerHTML = `<div class="history-empty">(network error)</div>`;
+      }
+    }
+
+    function renderHistory(items) {
+      historyList.innerHTML = "";
+      if (pendingNewChat) {
+        const ph = document.createElement("div");
+        ph.className = "history-row pending-new-chat";
+        ph.innerHTML = `
+          <span class="h-title">new chat</span>
+          <span class="h-meta">(unsaved)</span>
+        `;
+        historyList.appendChild(ph);
+      }
+      if (!items.length) {
+        if (!pendingNewChat) {
+          const empty = document.createElement("div");
+          empty.className = "history-empty";
+          empty.textContent = "No conversations yet — start a chat to build history.";
+          historyList.appendChild(empty);
+        }
+        return;
+      }
+      for (const item of items) {
+        const row = document.createElement("div");
+        row.className = "history-row";
+        if (item.id === currentConversationId) row.classList.add("active");
+        row.dataset.id = item.id;
+        const title = item.title || "(untitled chat)";
+        row.innerHTML = `
+          <span class="h-title">${escapeHtml(title)}</span>
+          <span class="h-meta">${escapeHtml(formatRelativeTime(item.updated_at))}</span>
+          <span class="h-actions">
+            <button class="h-action h-rename" type="button" aria-label="Rename" title="Rename">${EDIT_SVG}</button>
+            <button class="h-action h-delete" type="button" aria-label="Delete" title="Delete">${TRASH_SVG}</button>
+          </span>
+        `;
+        row.querySelector(".h-title").addEventListener("click", () => loadConversation(item.id));
+        row.querySelector(".h-meta").addEventListener("click", () => loadConversation(item.id));
+        row.querySelector(".h-rename").addEventListener("click", (e) => {
+          e.stopPropagation();
+          beginRenameRow(row, item);
+        });
+        row.querySelector(".h-delete").addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+          await deleteConversation(item.id);
+        });
+        historyList.appendChild(row);
+      }
+    }
+
+    function beginRenameRow(row, item) {
+      row.classList.add("editing");
+      const titleEl = row.querySelector(".h-title");
+      const oldTitle = item.title || "";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "h-edit-input";
+      input.value = oldTitle;
+      titleEl.replaceWith(input);
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      const finish = async (commit) => {
+        const newTitle = input.value.trim();
+        row.classList.remove("editing");
+        if (commit && newTitle && newTitle !== oldTitle) {
+          await renameConversation(item.id, newTitle);
+        } else {
+          loadHistory();
+        }
+      };
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+    }
+
+    async function renameConversation(id, title) {
+      try {
+        const res = await fetch(`/conversations/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ title }),
+        });
+        if (!res.ok) console.warn("Rename failed", res.status);
+      } catch (e) {
+        console.warn("Rename network error:", e);
+      }
+      await loadHistory();
+    }
+
+    async function deleteConversation(id) {
+      try {
+        const res = await fetch(`/conversations/${id}`, {
+          method: "DELETE",
+          credentials: "same-origin",
+        });
+        if (!res.ok) console.warn("Delete failed", res.status);
+      } catch (e) {
+        console.warn("Delete network error:", e);
+      }
+      if (currentConversationId === id) {
+        currentConversationId = null;
+        sessionId = null;
+          convo.innerHTML = "";
+        if (currentMode) loadGreeting(currentMode);
+        else renderWelcomeCard();
+      }
+      await loadHistory();
+    }
+
+    async function loadConversation(id) {
+      try {
+        const res = await fetch(`/conversations/${id}`, { credentials: "same-origin" });
+        if (!res.ok) {
+          append("assistant", `(failed to load conversation: HTTP ${res.status})`);
+          return;
+        }
+        const data = await res.json();
+        // User navigated away from the pending new chat — drop the
+        // placeholder so the sidebar shows only real rows.
+        if (pendingNewChat) {
+          pendingNewChat = false;
+          const ph = historyList.querySelector(".pending-new-chat");
+          if (ph) ph.remove();
+        }
+        // Repopulate the conversation pane from persisted messages.
+        // A `role === "context"` row is the carried-summary quote from
+        // a post-Switch first turn — re-render it as a context-note
+        // (italic quote box) instead of a regular message bubble.
+        // Sync currentMode to this conversation's mode BEFORE rendering
+        // messages, so per-message rendering (e.g. tier-banner
+        // suppression for troubleshoot) sees the correct mode.
+        if (data.mode) {
+          currentMode = data.mode;
+          if (modeSelect.value !== data.mode) modeSelect.value = data.mode;
+          applyModeGating();
+        }
+        convo.innerHTML = "";
+        for (const m of data.messages) {
+          if (m.role === "context") {
+            renderContextNote(m.content);
+          } else if (m.role === "user") {
+            append("user", m.content);
+          } else {
+            append("assistant", m.content, m.tier, m.sources, []);
+          }
+        }
+        // After reload, only the most-recent user msg should expose
+        // its pencil-edit button. (append("user") refreshes inline
+        // as each row is added, but this final pass is defensive in
+        // case the message order ever changes.)
+        _refreshEditButtonVisibility();
+        currentConversationId = data.id;
+        sessionId = data.session_id;
+        // Highlight the active row in the history list.
+        document.querySelectorAll(".history-row").forEach(r => {
+          r.classList.toggle("active", parseInt(r.dataset.id, 10) === id);
+        });
+        // Auto-close sidebar on narrow screens (same UX as picking a mode).
+        if (NARROW_MQ.matches) setSidebarOpen(false);
+      } catch (e) {
+        append("assistant", "(load failed: " + e.message + ")");
+      }
+    }
+
+    // ─── Wiring ──────────────────────────────────────────────────
+    // Delegated click handler for the Switch / Continue buttons that
+    // marker decoration renders inside OUT_OF_SCOPE assistant bubbles.
+    // One listener on the conversation container covers every such
+    // button at any time, including historic rows reloaded from
+    // /conversations/{id}.
+    convo.addEventListener("click", (e) => {
+      const switchBtn = e.target.closest(".mode-switch-btn[data-switch-mode]");
+      if (switchBtn) {
+        e.preventDefault();
+        const target = switchBtn.dataset.switchMode;
+        if (target && MODE_LABEL[target] && target !== currentMode) {
+          switchModeAndResend(target);
+        }
+        return;
+      }
+      const continueBtn = e.target.closest(".mode-continue-btn[data-continue-mode]");
+      if (continueBtn) {
+        e.preventDefault();
+        const mode = continueBtn.dataset.continueMode;
+        if (mode && MODE_LABEL[mode]) {
+          continueInCurrentMode(mode);
+        }
+        return;
+      }
+    });
+
+    sendBtn.addEventListener("click", send);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        send();
+      }
+    });
+    input.addEventListener("input", autosizeInput);
+    modeSelect.addEventListener("change", onModeChange);
+    modelSelect.addEventListener("change", () => {
+      if (modelSelect.value) {
+        localStorage.setItem(MODEL_STORAGE_KEY, modelSelect.value);
+      }
+    });
+    urgentCb.addEventListener("change", () => {
+      urgentWrap.classList.toggle("on", urgentCb.checked);
+    });
+    modelPickerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = modelPickerMenu.hidden;
+      modelPickerMenu.hidden = !willOpen;
+      modelPickerBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      // Close the sibling picker if it was open.
+      if (willOpen) {
+        modePickerMenu.hidden = true;
+        modePickerBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    modePickerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = modePickerMenu.hidden;
+      modePickerMenu.hidden = !willOpen;
+      modePickerBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      if (willOpen) {
+        modelPickerMenu.hidden = true;
+        modelPickerBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    modePickerMenu.addEventListener("click", (e) => {
+      const item = e.target.closest(".mode-picker-item");
+      if (!item) return;
+      pickMode(item.dataset.mode);
+      modePickerMenu.hidden = true;
+      modePickerBtn.setAttribute("aria-expanded", "false");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!modelPicker.contains(e.target)) {
+        modelPickerMenu.hidden = true;
+        modelPickerBtn.setAttribute("aria-expanded", "false");
+      }
+      if (!modePicker.contains(e.target)) {
+        modePickerMenu.hidden = true;
+        modePickerBtn.setAttribute("aria-expanded", "false");
+      }
+      if (!accountCorner.contains(e.target)) {
+        accountMenu.hidden = true;
+        accountAvatar.setAttribute("aria-expanded", "false");
+      }
+    });
+    newChatBtn.addEventListener("click", () => {
+      // Return to the same state the page shows on first load:
+      // mode picker prompts "Select mode", input is disabled, welcome
+      // card visible. A synthetic "new chat" row appears at the top
+      // of History as a placeholder; the first persisted turn
+      // replaces it with a real auto-titled row.
+      if (activeAbortController) activeAbortController.abort();
+      if (sessionId) {
+        fetch("/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ session_id: sessionId }),
+        }).catch(() => {});
+      }
+      sessionId = null;
+      currentConversationId = null;
+      currentMode = null;
+      modeSelect.value = "";
+      document.querySelectorAll(".history-row.active")
+        .forEach(r => r.classList.remove("active"));
+      convo.innerHTML = "";
+      renderWelcomeCard();
+      applyModeGating();
+      pendingNewChat = true;
+      if (currentUser) loadHistory();
+    });
+    sidebarToggle.addEventListener("click", () => {
+      setSidebarOpen(sidebar.dataset.open !== "true");
+    });
+    sidebarScrim.addEventListener("click", () => setSidebarOpen(false));
+
+    // Account avatar + popover menu.
+    accountAvatar.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = accountMenu.hidden;
+      accountMenu.hidden = !willOpen;
+      accountAvatar.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      // Close the other dropdown menus.
+      if (willOpen) {
+        modePickerMenu.hidden = true;
+        modePickerBtn.setAttribute("aria-expanded", "false");
+        modelPickerMenu.hidden = true;
+        modelPickerBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+    accountMenuSignin.addEventListener("click", () => {
+      accountMenu.hidden = true;
+      accountAvatar.setAttribute("aria-expanded", "false");
+      openAuthModal("signin");
+    });
+    anonHintLink.addEventListener("click", () => openAuthModal("signin"));
+    accountMenuSignup.addEventListener("click", () => {
+      accountMenu.hidden = true;
+      accountAvatar.setAttribute("aria-expanded", "false");
+      openAuthModal("signup");
+    });
+    accountMenuSignout.addEventListener("click", () => {
+      accountMenu.hidden = true;
+      accountAvatar.setAttribute("aria-expanded", "false");
+      signOut();
+    });
+    authClose.addEventListener("click", closeAuthModal);
+    authModal.addEventListener("click", (e) => {
+      if (e.target === authModal) closeAuthModal();
+    });
+    // ESC anywhere on the page closes the modal — defensive backup in
+    // case the × button is unreachable on small screens.
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !authModal.hidden) {
+        e.preventDefault();
+        closeAuthModal();
+      }
+    });
+    authTabSignin.addEventListener("click", () => setAuthTab("signin"));
+    authTabSignup.addEventListener("click", () => setAuthTab("signup"));
+    authForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitAuth();
+    });
+    authSubmit.addEventListener("click", (e) => {
+      e.preventDefault();
+      submitAuth();
+    });
+    historyRefresh.addEventListener("click", loadHistory);
+    NARROW_MQ.addEventListener
+      ? NARROW_MQ.addEventListener("change", syncSidebarForViewport)
+      : NARROW_MQ.addListener(syncSidebarForViewport);
+
+    // Bootstrap
+    syncSidebarForViewport();
+    applyModeGating();
+    autosizeInput();
+    loadModels();
+    fetchCurrentUser();   // populate account chip + history if signed in
+    if (currentMode) {
+      loadGreeting(currentMode);
+      input.focus();
+    } else {
+      renderWelcomeCard();
+    }
+  </script>
+</body>
+</html>
