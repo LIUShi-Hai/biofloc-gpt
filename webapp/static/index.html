@@ -1892,6 +1892,15 @@
         sourceLabel = `<span class="doi">(no DOI available)</span>`;
       }
       const fullText = escapeHtml(s.text || s.preview || "");
+      if (!fullText) {
+        // Public demo: no verbatim passage text is sent. Show the citation and
+        // a link to the publisher only (no expandable full-text panel).
+        return `
+        <div class="source-item source-item--link">
+          <strong>[${s.index}]</strong> ${sourceLabel}
+        </div>
+      `;
+      }
       return `
         <details class="source-item">
           <summary>

@@ -2157,6 +2157,13 @@ def _sources_preview(chunks, limit: Optional[int] = None):
     against this chunk) so the UI can display "Supports: ...".
     """
     out = []
+    # Public-demo mode: never send verbatim passage text to the client. Users
+    # get the citation + a link to the publisher; the short (<=20-word) grounded
+    # quotes still appear inline in the answer body. The full text stays
+    # server-side (needed for grounding and quote verification) but is not
+    # displayed or downloadable. Enabled by setting PUBLIC_DEMO=1 in the
+    # deployment environment; unset locally, so local/CLI use is unchanged.
+    hide_text = os.getenv("PUBLIC_DEMO", "").strip().lower() in ("1", "true", "yes", "on")
     iterable = chunks if limit is None else chunks[:limit]
     for i, c in enumerate(iterable, 1):
         # Preview: collapsed whitespace, max 300 chars (used as the
@@ -2168,6 +2175,9 @@ def _sources_preview(chunks, limit: Optional[int] = None):
         if len(full_text) > 5000:
             full_text = full_text[:5000] + "\n[...truncated]"
         verified = list(c.get("verified_quotes") or [])
+        if hide_text:
+            single_line = ""
+            full_text = ""
         out.append({
             "index": int(c.get("display_index") or i),
             "rerank_score": round(float(c.get("rerank_score", 0.0)), 4),
