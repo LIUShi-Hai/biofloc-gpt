@@ -26,9 +26,13 @@ obtained by each user under their own institutional access.
 | `corpus_items_without_doi.txt` | 12 sources whose record lacked a clean DOI; resolve manually. |
 | `pdfs/` | *(you create this)* where you place the PDFs you obtain. |
 
-The reference textbook (Avnimelech 2015) is a separate expert knowledge base
-in the published system; it is a commercial book and must be obtained from the
-publisher — it cannot be listed as a DOI.
+The reference textbook is a separate expert knowledge base in the published
+system. It is a commercial book with no DOI, so it is represented here by its
+full citation (see `expert_kb_source.txt`) and must be obtained from the
+publisher:
+
+> Avnimelech, Y. (2015). *Biofloc Technology: A Practical Guide Book* (3rd ed.).
+> World Aquaculture Society, Baton Rouge, Louisiana, USA. ISBN 978-1-888807-22-6.
 
 ## How to rebuild the knowledge base
 

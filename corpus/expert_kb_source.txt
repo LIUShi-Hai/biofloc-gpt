@@ -1,0 +1,3 @@
+# Expert knowledge base — source (no DOI; commercial textbook).
+# Represented by citation. Obtain from the publisher to rebuild the expert index.
+Avnimelech, Y. (2015). Biofloc Technology: A Practical Guide Book (3rd ed.). World Aquaculture Society, Baton Rouge, Louisiana, USA. ISBN 978-1-888807-22-6.

@@ -112,6 +112,7 @@ knowledge base:
 
 - `corpus/corpus_dois.txt` — the 1,386 article DOIs.
 - `corpus/corpus_items_without_doi.txt` — 12 sources to resolve manually.
+- `corpus/expert_kb_source.txt` — the reference textbook (no DOI), by citation.
 - `corpus/README.md` — full rebuild instructions.
 - `build_index.py` — reproduces the exact pipeline (chunk size 1200 / overlap
   150 → BGE-M3 embeddings → `IndexFlatIP`), matching what `rag_query.py` loads.
