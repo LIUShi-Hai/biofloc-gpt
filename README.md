@@ -6,6 +6,16 @@ FAISS + a cross-encoder reranker) with a multi-turn diagnostic dialogue,
 citation discipline, and an evidence-tier verifier, on top of a configurable LLM
 backend.
 
+> **The entire Biofloc GPT framework is open in this repository.** Every part of
+> how the system works — retrieval, cross-encoder reranking, the multi-turn
+> diagnostic intake, the three operating modes, evidence-tier grading, citation
+> verification, the LLM-backend abstraction, and the web portal — is here and
+> runnable. The **only** thing not included is the *contents* of the literature
+> knowledge base, which is built from copyrighted articles that cannot be
+> redistributed (see [The knowledge base](#the-knowledge-base)). We instead
+> provide the full list of source DOIs and an open builder so you can
+> reconstruct an equivalent corpus yourself.
+
 It runs in two ways:
 
 - **Web portal** — a FastAPI + browser chat interface (`webapp/`).
@@ -33,31 +43,82 @@ Core modules: `rag_query.py` (retrieval + rerank), `rag_common.py` (shared
 utilities), `rag_startup.py` / `rag_maintenance.py` / `troubleshoot.py` (mode
 logic), `llm_backends.py` (backend abstraction), `citation_verifier.py`
 (post-processing), `rag_assistant.py` (CLI entry). The web layer lives in
-`webapp/` and reuses the same helpers.
+`webapp/` and reuses the same helpers. The open corpus builder is
+`build_index.py`.
 
-## Prerequisites
+## What you get vs. what you supply
 
-- **Python 3.11** (a conda environment is recommended).
-- **[Ollama](https://ollama.com/)** running locally, with the embedding model
-  pulled:
-  ```bash
-  ollama pull bge-m3
-  ```
-- **LLM API key(s)** — at least one backend. Copy `.env.example` to `.env` and
-  fill in the key(s) you intend to use.
-- **Retrieval index + metadata.** The FAISS index (`biofloc_index.faiss`) and
-  metadata (`biofloc_metadata.jsonl`) are **not included in this repository**
-  (see *Data* below). Place them in the project root before running.
+| Component | Included here? |
+|-----------|----------------|
+| Full framework / source code (all of the above) | ✅ Yes |
+| Corpus builder (`build_index.py`) | ✅ Yes |
+| List of the 1,398 source references (`corpus/`) | ✅ Yes |
+| The knowledge-base files (`*.faiss`, `*.jsonl`) | ❌ No — you build them (copyright) |
+| The source article PDFs | ❌ No — you obtain them under your own access |
+| LLM API key | ❌ No — bring your own |
 
-## Install
+## Deploy it locally — step by step
 
-```bash
-pip install -r requirements.txt
-```
+1. **Get the code and create a Python environment (3.11 recommended).**
+   ```bash
+   git clone https://github.com/LIUShi-Hai/biofloc-gpt.git
+   cd biofloc-gpt
+   pip install -r requirements.txt
+   ```
+
+2. **Install [Ollama](https://ollama.com/) and pull the embedding model.**
+   Ollama runs the BGE-M3 embedder locally (no data leaves your machine for
+   embedding).
+   ```bash
+   ollama serve          # if not already running
+   ollama pull bge-m3
+   ```
+   The cross-encoder reranker (`BAAI/bge-reranker-v2-m3`) downloads
+   automatically from Hugging Face on first run.
+
+3. **Add at least one LLM API key.** Copy the template and fill in a key for the
+   backend you want (DeepSeek, Anthropic Claude, or OpenAI):
+   ```bash
+   cp .env.example .env
+   # edit .env and set e.g. DEEPSEEK_API_KEY=...
+   ```
+
+4. **Provide the knowledge base.** The app needs `biofloc_index.faiss` and
+   `biofloc_metadata.jsonl` in the repo root. These are not shipped (see below);
+   build them from the DOI list:
+   ```bash
+   # place your legally-obtained PDFs in corpus/pdfs/ first — see corpus/README.md
+   pip install -r corpus/requirements-build.txt
+   python build_index.py --pdf-dir corpus/pdfs --dois corpus/corpus_dois.txt
+   ```
+
+5. **Run it** (see [Run](#run--web-portal) below). If you already have the two
+   index files from elsewhere, just drop them in the repo root and skip step 4.
+
+## The knowledge base
+
+**Why it is not included.** The retrieval corpus is built from **1,398
+third-party, copyrighted sources** — 1,386 peer-reviewed articles (by DOI), 12
+items whose record carried only a reference-manager key, and the reference
+textbook *Biofloc Technology: A Practical Guide Book* (Avnimelech, 3rd ed.).
+Redistributing the full text — or the embeddings derived from it — would
+infringe the publishers' and author's copyright. So the framework is open, but
+the corpus is not; this is the standard arrangement for RAG over copyrighted
+literature.
+
+**How to rebuild it.** The complete source list and the open, documented builder
+let anyone with lawful access to the same articles reconstruct an equivalent
+knowledge base:
+
+- `corpus/corpus_dois.txt` — the 1,386 article DOIs.
+- `corpus/corpus_items_without_doi.txt` — 12 sources to resolve manually.
+- `corpus/README.md` — full rebuild instructions.
+- `build_index.py` — reproduces the exact pipeline (chunk size 1200 / overlap
+  150 → BGE-M3 embeddings → `IndexFlatIP`), matching what `rag_query.py` loads.
 
 ## Run — web portal
 
-From the project root:
+From the repo root:
 
 ```bash
 uvicorn webapp.main:app --reload --port 8000
@@ -82,17 +143,9 @@ python rag_assistant.py --model claude-sonnet
 python rag_assistant.py --mode troubleshoot # skip the menu, go straight to diagnostics
 ```
 
-## Data
-
-The retrieval corpus comprises previously published, third-party copyrighted
-articles and a reference textbook that **cannot be redistributed in full text**.
-The FAISS index and metadata are therefore excluded from this repository (and
-from version control via `.gitignore`) and must be supplied separately. The list
-of source DOIs allows the corpus to be reconstructed by readers with appropriate
-access.
-
 ## Further documentation
 
+- `corpus/README.md` — rebuilding the knowledge base.
 - `webapp/README.md` — web portal internals and API surface.
 - `DEPLOYMENT_HF_Spaces.md` — notes on deploying a demo to Hugging Face Spaces.
 - `KNOWN_LIMITATIONS.md` — current limitations and scope.

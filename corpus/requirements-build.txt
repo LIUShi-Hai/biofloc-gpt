@@ -1,0 +1,4 @@
+# Extra dependencies needed ONLY to rebuild the knowledge base with build_index.py.
+# (The app itself does not need these.)
+pymupdf                 # PDF text extraction (imported as `fitz`)
+langchain-text-splitters  # RecursiveCharacterTextSplitter (chunk_size=1200, overlap=150)

@@ -11,6 +11,8 @@ venv/
 # Retrieval corpus / indexes / metadata (not redistributable — provide separately)
 *.faiss
 *.jsonl
+# User-supplied source PDFs used to rebuild the corpus (never commit copyrighted text)
+corpus/pdfs/
 
 # Databases and logs
 *.db

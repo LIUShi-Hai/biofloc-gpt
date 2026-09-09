@@ -1,0 +1,15 @@
+# Corpus items whose source record carried a non-DOI identifier (a
+# reference-manager item key) instead of a DOI. Resolve these to their
+# publication manually if you are reconstructing the full corpus.
+2TPJMUQF
+4ATCVLF5
+5J79IBPM
+93IG8B5E
+E7VWQBXN
+FV6M7YKD
+HSEQWUGF
+ICJ8J232
+ILC7X77W
+PHMZDS2S
+TVU6JXU7
+ZD94SNQM
