@@ -51,6 +51,8 @@ from webapp.handlers import (
     _sources_preview,
     summarize_conversation_for_mode_switch,
     CancelledTurn,
+    SKIP_TIER,
+    CITE_AUDIT,
 )
 from webapp import db, auth, conversations as conv_mod
 from webapp.auth import User, current_user_optional, require_user
@@ -108,6 +110,33 @@ def _disarm_cancel(sid: str, session: dict) -> None:
     session.pop("_cancel_event", None)
     CANCEL_EVENTS.pop(sid, None)
 
+
+CITE_AUDIT_FILE = Path(os.environ.get(
+    "BFGPT_CITE_AUDIT_FILE", str(_PARENT / "benchmark" / "citation_audit.jsonl")))
+
+
+def _ablation_call(session: dict, mode: str, fn, *args, **kwargs):
+    """Run one turn handler with the session's benchmark ablation flags.
+
+    Normal sessions carry neither flag, so this is a plain call for real users.
+    """
+    import json
+    skip_tok = SKIP_TIER.set(bool(session.get("_skip_tier")))
+    audit_tok = CITE_AUDIT.set([] if session.get("_audit_tag") else None)
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        records = CITE_AUDIT.get()
+        CITE_AUDIT.reset(audit_tok)
+        SKIP_TIER.reset(skip_tok)
+        if records:
+            CITE_AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(CITE_AUDIT_FILE, "a", encoding="utf-8") as f:
+                for i, rec in enumerate(records):
+                    f.write(json.dumps({"tag": session.get("_audit_tag"), "mode": mode,
+                                        "turn": len(session.get("history", [])), "check": i,
+                                        **rec}, ensure_ascii=False) + "\n")
+
 MODE_LABELS = [
     {"id": "startup",
      "label": "Startup",
@@ -136,6 +165,12 @@ class ChatRequest(BaseModel):
     # runs for every user; only an explicit caller (e.g. the benchmark's
     # "rawcorpus" arm) opts in.
     skip_intake: bool = False
+    # Benchmark-only ablations (default off). skip_tier: answer with one fixed
+    # tier prompt and no evidence-based refusal or tier label. audit_tag: log the
+    # answer text before and after citation checking to BFGPT_CITE_AUDIT_FILE.
+    # Both are remembered on the session so /continue_in_mode keeps them.
+    skip_tier: bool = False
+    audit_tag: Optional[str] = None
     model: Optional[str] = None    # None => server default (env LLM_BACKEND)
     # If the user is signed in and the chat is being persisted under a
     # specific conversation, this is its id. None on the first turn of
@@ -553,20 +588,27 @@ async def chat(
     # otherwise bounce a borderline question to a "switch mode?" prompt.
     if req.skip_intake:
         session["_suppress_oos_once"] = True
+    if req.skip_tier:
+        session["_skip_tier"] = True
+    if req.audit_tag:
+        session["_audit_tag"] = req.audit_tag
 
     try:
         try:
             if req.mode == "startup":
-                reply, tier, chunks = startup_turn(
+                reply, tier, chunks = _ablation_call(
+                    session, req.mode, startup_turn,
                     session, req.message, model, skip_intake=req.skip_intake
                 )
             elif req.mode == "troubleshoot":
-                reply, tier, chunks = troubleshoot_turn(
+                reply, tier, chunks = _ablation_call(
+                    session, req.mode, troubleshoot_turn,
                     session, req.message, model, urgent=req.urgent,
                     skip_intake=req.skip_intake
                 )
             else:  # maintenance
-                reply, tier, chunks = maintenance_turn(
+                reply, tier, chunks = _ablation_call(
+                    session, req.mode, maintenance_turn,
                     session, req.message, model, skip_intake=req.skip_intake
                 )
         except CancelledTurn:
@@ -773,11 +815,14 @@ async def continue_in_mode(
     try:
         try:
             if mode == "startup":
-                reply, tier, chunks = startup_turn(session, req.message, model)
+                reply, tier, chunks = _ablation_call(session, mode, startup_turn,
+                                                     session, req.message, model)
             elif mode == "troubleshoot":
-                reply, tier, chunks = troubleshoot_turn(session, req.message, model)
+                reply, tier, chunks = _ablation_call(session, mode, troubleshoot_turn,
+                                                     session, req.message, model)
             else:
-                reply, tier, chunks = maintenance_turn(session, req.message, model)
+                reply, tier, chunks = _ablation_call(session, mode, maintenance_turn,
+                                                     session, req.message, model)
         except CancelledTurn:
             return ChatResponse(
                 session_id=sid,

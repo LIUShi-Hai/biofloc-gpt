@@ -189,6 +189,10 @@ Notes on telegraphic extraction:
   - "day N" / "day-N" / "DOC N" all mean days_into_cycle
   - Field values without commas are still distinct fields when separated
     by clear nouns ("TAN 0.8 NO2 0.3" = two separate fields)
+  - A message may start with "(Assistant asked for: NO2, pH, alkalinity.)".
+    Bare values then answer those fields in that order: "0.3 mg/L, 7.7, 120"
+    means NO2 0.3 mg/L, pH 7.7, alkalinity 120. Assign nothing else, and never
+    give such a value to a field that was not asked for.
 """
 
 

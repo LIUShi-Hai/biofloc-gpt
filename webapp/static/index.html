@@ -1887,7 +1887,7 @@
         sourceLabel = `<span class="expert-label">Avnimelech (2015): Biofloc Technology — A Practical Guide Book, 3rd ed.</span>`;
       } else if (s.doi && s.doi !== "unknown" && s.doi !== "") {
         const escDoi = escapeHtml(s.doi);
-        sourceLabel = `<a class="doi" href="https://doi.org/${escDoi}" target="_blank" rel="noopener">${escDoi}</a>`;
+        sourceLabel = s.doi.startsWith('10.') ? `<a class="doi" href="https://doi.org/${escDoi}" target="_blank" rel="noopener">${escDoi}</a>` : escDoi;
       } else {
         sourceLabel = `<span class="doi">(no DOI available)</span>`;
       }

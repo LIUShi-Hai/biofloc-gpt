@@ -24,6 +24,17 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Optional, Tuple
+from contextvars import ContextVar
+
+# Benchmark-only ablation hooks. Both default off; normal traffic never sets them.
+# SKIP_TIER: evidence-grading ablation. Every answer uses one fixed tier prompt
+#   (BFGPT_NOTIER_TIER, default MODERATE), the evidence-based NONE refusals are
+#   bypassed, and tier labels are removed from the reply.
+# CITE_AUDIT: when set to a list, verify_quote_citations() appends the answer
+#   text before and after checking, so the checker can be scored on the same text.
+SKIP_TIER: ContextVar = ContextVar("skip_tier", default=False)
+CITE_AUDIT: ContextVar = ContextVar("cite_audit", default=None)
+NOTIER_FIXED_TIER = os.environ.get("BFGPT_NOTIER_TIER", "MODERATE").upper()
 
 # Make the parent directory (containing rag_*.py) importable regardless of
 # how uvicorn was invoked.
@@ -912,6 +923,25 @@ def dedupe_tier_banner(text: str) -> str:
     return strip_tier_banner(text)
 
 
+# Tier labels the tier prompts make the LLM write ("**Evidence:** MODERATE").
+_EVIDENCE_LABEL_RE = re.compile(
+    r"(?im)^[\s\*_#>\-]{0,20}evidence(?:\s+(?:tier|level|strength))?[\s\*_]*[:：][\s\*_]*"
+    r"(?:STRONG|MODERATE|WEAK|NONE)\b[^\n]*\n?",
+)
+# Startup's tier-specific italic grounding notes ("*Direct BFT literature exists ...*").
+_GROUNDING_NOTE_RE = re.compile(
+    r"(?im)^[\s>\*_]*(?:Direct|Some|No direct) BFT literature exists[^\n]*\n?",
+)
+
+
+def strip_tier_labels_for_ablation(text: str) -> str:
+    """SKIP_TIER only: remove every tier banner or label so the reply carries no grade."""
+    if not text:
+        return text
+    text = _EVIDENCE_LABEL_RE.sub("", strip_tier_banner(text))
+    return _GROUNDING_NOTE_RE.sub("", text).lstrip("\n")
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Cooperative cancellation
 # ─────────────────────────────────────────────────────────────────────
@@ -1351,6 +1381,64 @@ def _intake_still_asking(answer: str) -> bool:
 
 
 # ────────────────────────────────────────────────────────────────────
+# Leaving intake with partial information
+# ────────────────────────────────────────────────────────────────────
+# Intake must not trap a user who has nothing more to give. Once the
+# system has asked at least once, a bare acknowledgement, "I don't have
+# that", or a direct request for advice moves on to the answer, as does
+# reaching the turn cap. Hardcoded refusals and the NONE tier still apply
+# on the answer path.
+INTAKE_MAX_TURNS = 4
+_ACK_ONLY = {"yes", "y", "yeah", "yep", "ok", "okay", "sure", "correct", "right", "fine"}
+_WANTS_ANSWER_RE = re.compile(
+    r"\b(what (do|would|should) (you|i)\b[^.?!]*\b(think|recommend|suggest|do)\b|"
+    r"what specific action|your (best|recommendation|advice)|"
+    r"just (tell|give)|go ahead|based on what i)",
+    re.IGNORECASE,
+)
+_NO_DATA_RE = re.compile(
+    r"\b(did not|didn'?t|do not|don'?t|haven'?t|have not|not)\s+"
+    r"(have|measure|measured|know|sure|test|tested|record|recorded)\b|"
+    r"\bno (data|idea|readings?|measurements?)\b",
+    re.IGNORECASE,
+)
+PARTIAL_INTAKE_NOTE = (
+    "\n\n--- PARTIAL INTAKE ---\n"
+    "The user could not supply every intake field, or asked you to proceed. "
+    "Do NOT ask for more details first. Give your recommendation now from "
+    "the evidence provided, using general ranges where a value is unknown. "
+    "List your assumptions, and say which missing values would change the "
+    "advice."
+)
+RECAP_NOTE = (
+    "\n\n--- RECOMMENDATION REQUEST ---\n"
+    "The user is asking for your recommendation. Restate your conclusion and "
+    "the specific actions from your earlier answer in this conversation, "
+    "keeping its citation numbers. Do not ask for readings first and do not "
+    "decline."
+)
+
+
+def _prior_user_turns(history: list) -> int:
+    return sum(1 for t in history if t["role"] == "user" and not t.get("meta", False))
+
+
+def _user_wants_answer(user_msg: str) -> bool:
+    text = user_msg.strip()
+    if text.lower().rstrip(".!") in _ACK_ONLY or _WANTS_ANSWER_RE.search(text):
+        return True
+    return (len(text.split()) <= 12 and not re.search(r"\d", text)
+            and bool(_NO_DATA_RE.search(text)))
+
+
+def intake_should_proceed(user_msg: str, prior_user_turns: int) -> bool:
+    """True when intake should stop asking and answer with what it has."""
+    if prior_user_turns < 1:
+        return False
+    return prior_user_turns >= INTAKE_MAX_TURNS or _user_wants_answer(user_msg)
+
+
+# ────────────────────────────────────────────────────────────────────
 # Pre-retrieval scope classifier
 # ────────────────────────────────────────────────────────────────────
 # A fast LLM call that runs BEFORE RAG retrieval. If the question
@@ -1736,11 +1824,16 @@ def verify_quote_citations(answer_text: str, chunks: list):
         if sample_failures:
             msg += f"; failures sample: {sample_failures}"
         print(msg)
-    return rewritten, {
+    stats = {
         "verified": verified_count,
         "unverified": unverified_count,
         "total": total,
     }
+    audit = CITE_AUDIT.get()
+    if audit is not None:
+        audit.append({"before": answer_text, "after": rewritten, "stats": dict(stats),
+                      "chunks": [c.get("text") or "" for c in chunks]})
+    return rewritten, stats
 
 
 # ============================================================
@@ -2228,8 +2321,10 @@ def startup_turn(session: dict, user_msg: str, model: str,
     # ── Decide whether this turn triggers the drafting step ─────────
     # skip_intake (direct-answer mode) triggers drafting immediately, so the
     # corpus pipeline runs on turn 1 with no clarifying-question intake.
-    if (skip_intake or is_user_confirming(user_msg, last_assist)) \
-            and not session["has_drafted"]:
+    confirming = is_user_confirming(user_msg, last_assist)
+    partial = (not skip_intake and not confirming and not session["has_drafted"]
+               and intake_should_proceed(user_msg, _prior_user_turns(history)))
+    if (skip_intake or confirming or partial) and not session["has_drafted"]:
         convo_text = " ".join(
             t["content"] for t in history if t["role"] in ("user", "assistant")
         )
@@ -2286,6 +2381,8 @@ def startup_turn(session: dict, user_msg: str, model: str,
                     tier = "MODERATE"
                 else:
                     tier = "NONE"
+            if SKIP_TIER.get():
+                tier = NOTIER_FIXED_TIER
 
             augmented, _ = startup_mod.build_drafting_message(
                 user_msg, tier,
@@ -2293,7 +2390,13 @@ def startup_turn(session: dict, user_msg: str, model: str,
                 species_chunks=species_chunks,
                 target_species=target_species,
             )
+            if partial and tier != "NONE":
+                augmented += PARTIAL_INTAKE_NOTE
             session["has_drafted"] = True
+    elif session["has_drafted"] and _user_wants_answer(user_msg) and session.get("_drafted_cited"):
+        session["last_chunks"] = session["_drafted_cited"]
+        tier = session.get("_drafted_tier")
+        augmented = user_msg + RECAP_NOTE
     else:
         augmented = user_msg
 
@@ -2360,6 +2463,11 @@ def startup_turn(session: dict, user_msg: str, model: str,
     # also reads smallest-first.
     answer, cited = renumber_citations_in_order(answer, cited)
     answer = reorder_adjacent_citations(answer)
+    if cited:
+        # History now holds the renumbered answer, so a later recap must use this order.
+        session["_drafted_cited"], session["_drafted_tier"] = cited, tier
+    if SKIP_TIER.get():
+        answer, tier = strip_tier_labels_for_ablation(answer), None
     history.append({"role": "assistant", "content": answer, "tier": tier})
     return (answer, tier, cited)
 
@@ -2406,8 +2514,14 @@ def troubleshoot_turn(session: dict, user_msg: str, model: str,
     except Exception:
         emergency = is_first_user_msg and urgent
 
+    # The staged reply needs intake afterwards, so direct-answer mode keeps its path.
+    staged = not skip_intake
+    if emergency and staged and not urgent:
+        emergency = ts_mod.is_critical_now(user_msg, model)
+
     tier: Optional[str] = None
     augmented = user_msg
+    first_aid = False
 
     if emergency and not session.get("emergency_handled"):
         _check_cancel(session)
@@ -2422,14 +2536,17 @@ def troubleshoot_turn(session: dict, user_msg: str, model: str,
         # Dedupe same-DOI chunks to align LLM numbering with panel numbering.
         chunks = dedupe_paper_chunks_by_doi(chunks)
         session["last_chunks"] = chunks
-        augmented = ts_mod.build_emergency_message(user_msg, chunks)
+        build = ts_mod.build_emergency_first_message if staged else ts_mod.build_emergency_message
+        augmented = build(user_msg, chunks)
         session["emergency_handled"] = True
+        first_aid = staged
         # Evidence-tier banner unified with startup/maintenance — the
         # urgency framing lives in the LLM body text, not in the pill
         # label.
         tier = _evidence_tier_from_chunks(chunks)
 
-    elif (skip_intake or is_user_confirming(user_msg, last_assist)) \
+    elif (skip_intake or is_user_confirming(user_msg, last_assist)
+          or intake_should_proceed(user_msg, _prior_user_turns(history))) \
             and not session["has_drafted"]:
         # skip_intake (direct-answer mode) goes straight to retrieval +
         # differential diagnosis on turn 1, with no clarifying-question intake.
@@ -2453,8 +2570,19 @@ def troubleshoot_turn(session: dict, user_msg: str, model: str,
         session["last_chunks"] = chunks
 
         augmented = ts_mod.build_diagnosis_message(user_msg, chunks)
+        if not skip_intake and not is_user_confirming(user_msg, last_assist):
+            augmented += PARTIAL_INTAKE_NOTE
         session["has_drafted"] = True
         tier = _evidence_tier_from_chunks(chunks)
+
+    elif session["has_drafted"] and _user_wants_answer(user_msg) and session.get("_drafted_cited"):
+        session["last_chunks"] = session["_drafted_cited"]
+        tier = session.get("_drafted_tier")
+        augmented = user_msg + RECAP_NOTE
+
+    elif staged and not session["has_drafted"]:
+        augmented = user_msg + (ts_mod.EMERGENCY_FOLLOWUP_NOTE if session.get("emergency_handled")
+                                else ts_mod.INTAKE_ONLY_NOTE)
 
     _check_cancel(session)
     history.append({"role": "user", "content": augmented})
@@ -2575,6 +2703,14 @@ def troubleshoot_turn(session: dict, user_msg: str, model: str,
     # also reads smallest-first.
     answer, cited = renumber_citations_in_order(answer, cited)
     answer = reorder_adjacent_citations(answer)
+    if cited:
+        # History now holds the renumbered answer, so a later recap must use this order.
+        session["_drafted_cited"], session["_drafted_tier"] = cited, tier
+    if SKIP_TIER.get():
+        # Troubleshoot prompts do not depend on the tier; only the label is removed.
+        answer, tier = strip_tier_labels_for_ablation(answer), None
+    if first_aid:
+        answer += ts_mod.EMERGENCY_CLOSING
     history.append({"role": "assistant", "content": answer, "tier": tier})
     return (answer, tier, cited)
 
@@ -2689,10 +2825,14 @@ def _regex_intake_extract(text: str) -> dict:
     return out
 
 
-def maint_intake_with_fallback(user_msg: str, model: str, existing_state):
+def maint_intake_with_fallback(user_msg: str, model: str, existing_state, asked=None):
     """Run the LLM intake extractor. If it failed to add any new fields,
-    apply the deterministic regex extractor on top to fill what it can."""
-    new_state, raw = maint_mod.extract_state_from_message(user_msg, model, existing_state)
+    apply the deterministic regex extractor on top to fill what it can.
+
+    `asked` lists the fields of the previous followup, so a bare reply such as
+    "0.3 mg/L" is read as the field that was requested."""
+    text = f"(Assistant asked for: {', '.join(asked)}.) {user_msg}" if asked else user_msg
+    new_state, raw = maint_mod.extract_state_from_message(text, model, existing_state)
 
     pre_filled = {k for k, v in asdict(existing_state).items() if v and k != "notes"}
     post_filled = {k for k, v in asdict(new_state).items() if v and k != "notes"}
@@ -2887,6 +3027,7 @@ def maintenance_turn(session: dict, user_msg: str, model: str,
     # follow-up turns are already in `qa` and fall through normally below.
     if skip_intake and phase == "intake":
         session["maint_phase"] = "qa"
+        session["maint_direct"] = True
         return _maint_answer_question(session, user_msg, model)
 
     # ── Phase: awaiting_emergency (yes/no to escalation offer) ──────
@@ -2915,7 +3056,8 @@ def maintenance_turn(session: dict, user_msg: str, model: str,
     # ── Phase: intake (gather required fields) ──────────────────────
     if phase == "intake":
         state = session["maintenance_state"]
-        new_state = maint_intake_with_fallback(user_msg, model, state)
+        new_state = maint_intake_with_fallback(
+            user_msg, model, state, session.get("maint_asked_fields"))
         session["maintenance_state"] = new_state
 
         if new_state.is_complete():
@@ -2927,10 +3069,31 @@ def maintenance_turn(session: dict, user_msg: str, model: str,
             session["maint_phase"] = "awaiting_confirm"
             history.append({"role": "assistant", "content": reply})
             return (reply, None, [])
-        else:
-            reply = maint_mod.compose_intake_followup(new_state)
-            history.append({"role": "assistant", "content": reply})
-            return (reply, None, [])
+
+        # A turn that adds no field counts toward leaving intake. Species stays
+        # mandatory because the evidence base is species-specific.
+        missing = new_state.missing_required()
+        gained = len(state.missing_required()) > len(missing)
+        session["maint_stalled_turns"] = 0 if gained else session.get("maint_stalled_turns", 0) + 1
+        prior = _prior_user_turns(history) - 1      # this turn is already in history
+        if new_state.species and (session["maint_stalled_turns"] >= 2
+                                  or intake_should_proceed(user_msg, prior)):
+            session["maint_phase"] = "qa"
+            session["maintenance_intake_complete"] = True
+            implicit_q = (_maint_qa_question(session)
+                          + f" These readings are unavailable: {', '.join(missing)}."
+                          + PARTIAL_INTAKE_NOTE)
+            session["last_qa_question"] = implicit_q
+            answer, tier, chunks, not_cited = _maint_answer_no_retry(new_state, implicit_q, model)
+            session["last_chunks"] = chunks
+            session["last_chunks_not_cited"] = not_cited
+            history.append({"role": "assistant", "content": answer, "tier": tier})
+            return (answer, tier, chunks)
+
+        session["maint_asked_fields"] = missing[:3]
+        reply = maint_mod.compose_intake_followup(new_state)
+        history.append({"role": "assistant", "content": reply})
+        return (reply, None, [])
 
     # ── Phase: awaiting_confirm ─────────────────────────────────────
     if phase == "awaiting_confirm":
@@ -3072,7 +3235,7 @@ def _maint_answer_no_retry(state, question: str, model: str):
         top_k_rerank=10,
     )
 
-    if species_tier == "NONE":
+    if species_tier == "NONE" and not SKIP_TIER.get():
         return (
             maint_mod.NONE_RESPONSE_TEXT.format(species=state.species or "your species"),
             "NONE",
@@ -3103,6 +3266,8 @@ def _maint_answer_no_retry(state, question: str, model: str):
             f"[TIER DOWNGRADE] species_tier={species_tier} -> answer_tier={tier} "
             f"(only {len(qchunks)} question-specific chunk(s) survived filtering)"
         )
+    if SKIP_TIER.get():
+        tier = NOTIER_FIXED_TIER
 
     if tier == "NONE":
         return (
@@ -3167,6 +3332,8 @@ def _maint_answer_no_retry(state, question: str, model: str):
     # adjacent-marker sort so each citation site reads smallest-first.
     raw, cited_chunks = renumber_citations_in_order(raw, cited_chunks)
     raw = reorder_adjacent_citations(raw)
+    if SKIP_TIER.get():
+        raw, tier = strip_tier_labels_for_ablation(raw), None
     return (raw, tier, cited_chunks, not_cited)
 
 
@@ -3187,12 +3354,18 @@ def _maint_answer_question(session: dict, user_msg: str, model: str) -> Tuple[st
         session["maintenance_state"] = state
         note_prefix = f"(noted update: {update_check['updates']})\n\n"
 
-    session["last_qa_question"] = user_msg
+    # Direct-answer mode has no intake to hold the original question, so a
+    # follow-up such as "L. vannamei." must not replace it.
+    question = user_msg
+    orig = session.get("maint_original_question")
+    if session.get("maint_direct") and orig and user_msg.strip() != orig:
+        question = f"{orig}\n\nThe operator then added: {user_msg.strip()}"
+    session["last_qa_question"] = question
 
     # Scope check is handled at top-of-turn in maintenance_turn — no
     # per-retrieval gate needed here.
     _check_cancel(session)
-    answer, tier, chunks, not_cited = _maint_answer_no_retry(state, user_msg, model)
+    answer, tier, chunks, not_cited = _maint_answer_no_retry(state, question, model)
     _check_cancel(session)
     session["last_chunks"] = chunks
     session["last_chunks_not_cited"] = not_cited
@@ -3209,7 +3382,7 @@ def _maint_answer_question(session: dict, user_msg: str, model: str) -> Tuple[st
         # User already chose this mode via Switch — don't re-redirect.
         answer = _strip_out_of_scope_marker(answer)
 
-    reply = note_prefix + answer
+    reply = ("" if session.get("maint_direct") else note_prefix) + answer
     history.append({"role": "assistant", "content": reply, "tier": tier})
     return (reply, tier, chunks)
 

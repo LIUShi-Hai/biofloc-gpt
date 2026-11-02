@@ -144,12 +144,19 @@ python rag_assistant.py --model claude-sonnet
 python rag_assistant.py --mode troubleshoot # skip the menu, go straight to diagnostics
 ```
 
+## Benchmark
+
+`benchmark/` holds the scripts and the 36 scenarios used to evaluate the system.
+See `benchmark/README.md`. It needs the knowledge base and API keys, and no run
+records are stored in this repository.
+
 ## Further documentation
 
 - `corpus/README.md` — rebuilding the knowledge base.
 - `webapp/README.md` — web portal internals and API surface.
 - `DEPLOYMENT_HF_Spaces.md` — notes on deploying a demo to Hugging Face Spaces.
 - `KNOWN_LIMITATIONS.md` — current limitations and scope.
+- `benchmark/README.md` — reproducing the head-to-head evaluation.
 
 ## License
 

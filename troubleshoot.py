@@ -244,6 +244,52 @@ def build_emergency_message(user_msg: str, chunks: list) -> str:
     )
 
 
+def build_emergency_first_message(user_msg: str, chunks: list) -> str:
+    """First reply in a real emergency: safe actions now, then the readings needed."""
+    ctx = format_context_block(chunks)
+    return (
+        f"{user_msg}\n\n"
+        f"--- EMERGENCY SIGNAL ---\n"
+        f"Stock may die within hours. Respond in EMERGENCY MODE.\n\n"
+        f"--- BEGIN CONTEXT ---\n{ctx}\n--- END CONTEXT ---\n\n"
+        "The cause is not known yet. Provide, in this order:\n"
+        "1. Emergency banner\n"
+        "2. Immediate actions that are safe whatever the cause (numbered, "
+        "time-prioritized), such as more aeration, stopping feed and removing "
+        "dead animals. Do NOT advise chemical doses or a large water exchange.\n"
+        "3. One sentence saying the cause is not confirmed. Do NOT name a "
+        "likely cause anywhere in the reply, and describe only the signs the "
+        "farmer reported. Avoid wording such as 'suffocating' or 'oxygen crisis'.\n"
+        "4. A SOURCES section listing every chunk you cited inline, with DOI "
+        "and a one-line description of what it supported.\n"
+        "5. End the reply with the heading 'Readings I need next', then 2-3 "
+        "direct questions asking for the readings that best separate the "
+        "possible causes. Say the farmer may answer 'not measured'.\n"
+        "Use the retrieved context to ground the actions. Cite [n]."
+    )
+
+
+EMERGENCY_CLOSING = (
+    "\n\n**This is first aid, not a diagnosis.** Please send me the readings "
+    "above, or say 'not measured', and I will work out the cause."
+)
+
+INTAKE_ONLY_NOTE = (
+    "\n\n--- SYSTEM NOTE ---\n"
+    "You are in PHASE 1 INTAKE. You have no literature yet, so give no "
+    "diagnosis or hypotheses. Ask for the diagnostically-critical fields still "
+    f"missing, or emit {INTAKE_COMPLETE_MARKER} once the rules for it are met."
+)
+
+EMERGENCY_FOLLOWUP_NOTE = (
+    "\n\n--- SYSTEM NOTE ---\n"
+    "Stabilization advice has been given and the cause is not confirmed. "
+    "Continue PHASE 1 INTAKE now: scan what the operator has told you and ask "
+    "for the diagnostically-critical fields still missing. Do not re-send the "
+    f"stabilization steps. Emit {INTAKE_COMPLETE_MARKER} once the rules for it are met."
+)
+
+
 def emergency_retrieve(user_msg: str):
     """Retrieve emergency-relevant chunks based on detected symptoms."""
     # Use the user message itself, augmented with key emergency terms
@@ -333,6 +379,42 @@ def troubleshoot_greeting() -> str:
         "quality), tell me right away. You can also type /urgent to flag "
         "emergency mode explicitly."
     )
+
+
+def is_critical_now(user_msg: str, model_name: str) -> bool:
+    """Second check, troubleshooting only: could stock die within hours?
+
+    is_emergency_llm stays broad because maintenance also relies on it. A NO
+    here sends the case to normal intake. Any failure counts as critical.
+    """
+    try:
+        answer = generate(
+            system_prompt=(
+                "You are an aquaculture triage classifier. Decide whether the "
+                "message reports signs that stock could die within hours, so "
+                "that safety steps must come before any questions.\n\n"
+                "YES examples:\n"
+                "- Animals gasping or crowding at the surface\n"
+                "- Deaths happening now or overnight\n"
+                "- Aeration or power failure\n"
+                "- Black water, or a rotten-egg smell\n"
+                "- A reading already at a dangerous level\n"
+                "- The farmer says it is an emergency\n\n"
+                "NO examples:\n"
+                "- Reduced feeding or sluggish animals, with no deaths or gasping\n"
+                "- A change in water colour or smell alone\n"
+                "- A slow decline over days\n\n"
+                "Output EXACTLY one word: YES or NO."
+            ),
+            user_prompt=f"User message:\n{user_msg}\n\nCould stock die within hours? Answer YES or NO.",
+            model_name=model_name,
+            max_tokens=200,
+            temperature=0.0,
+        )
+    except Exception as e:
+        print(f"[CLASSIFIER WARNING] LLM API error: {e}")
+        return True
+    return not (answer or "").strip().upper().startswith("NO")
 
 
 def is_emergency_llm(user_msg: str, model_name: str) -> bool:
