@@ -154,7 +154,6 @@ records are stored in this repository.
 
 - `corpus/README.md` — rebuilding the knowledge base.
 - `webapp/README.md` — web portal internals and API surface.
-- `DEPLOYMENT_HF_Spaces.md` — notes on deploying a demo to Hugging Face Spaces.
 - `KNOWN_LIMITATIONS.md` — current limitations and scope.
 - `benchmark/README.md` — reproducing the head-to-head evaluation.
 
