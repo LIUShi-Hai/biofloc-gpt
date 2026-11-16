@@ -24,3 +24,6 @@ corpus/pdfs/
 
 # Benchmark scripts and run records (kept locally, not published)
 benchmark/
+
+# Earlier hosted-demo attempt (kept locally, not published)
+deploy/
