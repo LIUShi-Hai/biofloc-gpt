@@ -22,10 +22,5 @@ corpus/pdfs/
 .DS_Store
 *:Zone.Identifier
 
-# Benchmark run records (generated locally, not part of the code)
-benchmark/transcripts_*/
-benchmark/scores*.csv
-benchmark/conflict_check*.csv
-benchmark/citation_audit*
-benchmark/v2_*
-benchmark/*_DONE
+# Benchmark scripts and run records (kept locally, not published)
+benchmark/
