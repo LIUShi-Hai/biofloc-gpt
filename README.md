@@ -152,4 +152,11 @@ python rag_assistant.py --mode troubleshoot # skip the menu, go straight to diag
 
 ## License
 
-To be determined. A license will be added once finalized.
+Copyright © 2026 Nanyang Technological University, Singapore. All rights reserved.
+
+Biofloc GPT is released under the NTUitive Dual License Agreement (see `LICENSE`).
+
+- **Non-commercial use** (teaching, academic research, personal experimentation) is permitted without charge.
+- **Commercial use**, including commercial research, product development, services or products, requires a separate licence from NTU. Contact: NTUitive, ntuitiveinfo@ntuitive.sg.
+
+Third-party components keep their own licences. All components used by the running application are permissively licensed. PyMuPDF, used only by the optional `build_index.py`, is licensed under AGPL-3.0 and is not distributed with this repository; commercial users who run `build_index.py` need a suitable PyMuPDF licence from Artifex.
